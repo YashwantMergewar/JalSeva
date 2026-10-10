@@ -55,6 +55,8 @@ export default function TabsLayout() {
       {/* citizen-only tabs – hidden from guest tab bar */}
       <Tabs.Screen name="services" options={{ href: null }} />
       <Tabs.Screen name="bills" options={{ href: null }} />
+      {/* Guest water-schedule flow – hidden from tab bar */}
+      <Tabs.Screen name="water-schedule" options={{ href: null }} />
     </Tabs>
   );
 }

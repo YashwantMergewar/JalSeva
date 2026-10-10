@@ -8,6 +8,7 @@ export default function HomeRoute() {
     <HomeScreen
       onLogin={() => router.push("/login")}
       onRegister={() => router.push("/register")}
+      onWaterSchedule={() => router.push("/(tabs)/water-schedule" as any)}
     />
   );
 }
