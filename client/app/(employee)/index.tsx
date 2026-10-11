@@ -24,6 +24,8 @@ import {
   AlertCircle,
 } from "lucide-react-native";
 import { useRouter } from "expo-router";
+import { useAuth } from "../../src/context/AuthContext";
+import PlumberDispatchesScreen from "../../src/screens/PlumberDispatchesScreen";
 
 interface EscalationItem {
   id: string;
@@ -37,7 +39,7 @@ interface EscalationItem {
   acknowledged: boolean;
 }
 
-export default function ExecutiveDashboardScreen() {
+function EngineerDashboardScreen() {
   const router = useRouter();
 
   // Escalations state
@@ -324,6 +326,15 @@ export default function ExecutiveDashboardScreen() {
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+export default function EmployeeHomeScreen() {
+  const { user } = useAuth();
+  const isPlumber =
+    user?.userType === "EMPLOYEE" &&
+    user.role?.name.trim().toUpperCase() === "PLUMBER";
+
+  return isPlumber ? <PlumberDispatchesScreen /> : <EngineerDashboardScreen />;
 }
 
 const styles = StyleSheet.create({

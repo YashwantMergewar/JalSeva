@@ -53,8 +53,7 @@ function RootNavigator() {
   // ── Authenticated ──
   if (isAuthenticated) {
     const isEmployee = user?.userType === "EMPLOYEE";
-    const roleName = ((user as any)?.role?.name || (user as any)?.roleName || (user as any)?.role || "").toString().toUpperCase();
-    const isAdmin = isEmployee && (roleName.includes("ADMIN") || (user as any)?.isAdmin);
+    const isAdmin = isEmployee && user.role?.name.trim().toUpperCase() === "ADMIN";
     const initialRoute = isAdmin ? "(admin)" : isEmployee ? "(employee)" : "(citizen)";
 
     return (
@@ -119,4 +118,3 @@ export default function RootLayout() {
     </SafeAreaProvider>
   );
 }
-

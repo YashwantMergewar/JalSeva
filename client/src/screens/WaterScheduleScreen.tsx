@@ -31,6 +31,7 @@ import {
   mockWeeklySchedules,
   MUNICIPAL_WARDS,
   WaterScheduleItem,
+  waterScheduleService,
 } from "../services/waterSchedule.service";
 
 export default function WaterScheduleScreen() {
@@ -39,9 +40,32 @@ export default function WaterScheduleScreen() {
   const [selectedWard, setSelectedWard] = useState<number | null>(null);
   const [showWardModal, setShowWardModal] = useState(false);
   const [selectedScheduleDetail, setSelectedScheduleDetail] = useState<WaterScheduleItem | null>(null);
+  const [schedules, setSchedules] = useState<WaterScheduleItem[]>(mockTodaySchedules);
+  const [upcoming, setUpcoming] = useState<WaterScheduleItem[]>(mockUpcomingSchedules);
+  const [loading, setLoading] = useState(false);
 
-  const mainSchedule = mockTodaySchedules[0]; // Sector 12, Phase 2
-  const otherSchedules = mockTodaySchedules.slice(1);
+  const fetchScheduleData = React.useCallback(async () => {
+    try {
+      setLoading(true);
+      const [todayData, upcomingData] = await Promise.all([
+        waterScheduleService.getTodaySchedules(selectedWard || undefined),
+        waterScheduleService.getUpcomingSchedules(),
+      ]);
+      if (todayData && todayData.length > 0) setSchedules(todayData);
+      if (upcomingData && upcomingData.length > 0) setUpcoming(upcomingData);
+    } catch {
+      // Offline fallback
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedWard]);
+
+  React.useEffect(() => {
+    fetchScheduleData();
+  }, [fetchScheduleData]);
+
+  const mainSchedule = schedules[0] || mockTodaySchedules[0];
+  const otherSchedules = schedules.slice(1);
 
   const filteredOtherSchedules = selectedWard
     ? otherSchedules.filter((s) => s.wardNumber === selectedWard)
@@ -366,6 +390,24 @@ export default function WaterScheduleScreen() {
                   <Text style={styles.detailLabel}>Supply Status:</Text>
                   <StatusBadge status={selectedScheduleDetail.status} size="small" />
                 </View>
+
+                {selectedScheduleDetail.dispatchStatusLabel && (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Field Dispatch:</Text>
+                    <Text style={[styles.detailValue, { color: "#0040a1", fontWeight: "700" }]}>
+                      {selectedScheduleDetail.dispatchStatusLabel}
+                    </Text>
+                  </View>
+                )}
+
+                {selectedScheduleDetail.rescheduleReason && (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Notice:</Text>
+                    <Text style={[styles.detailValue, { color: "#b45309" }]}>
+                      {selectedScheduleDetail.rescheduleReason}
+                    </Text>
+                  </View>
+                )}
 
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Slot Time:</Text>

@@ -87,7 +87,12 @@ export default function EmployeeProfileScreen() {
   const initial = user?.fullname?.charAt(0).toUpperCase() ?? "E";
   const employeeId = "EMP-0007"; // Would come from employee profile API
   const department = "Water Department";
-  const role = "Engineer";
+  const role = user?.role?.name
+    .trim()
+    .toLowerCase()
+    .split(/[_\s]+/)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ") || "Employee";
 
   const handleLogout = () => {
     Alert.alert(

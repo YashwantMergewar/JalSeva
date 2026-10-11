@@ -39,18 +39,34 @@ export default function SelectWardScreen() {
     return MUNICIPAL_WARDS[0];
   });
 
+  const [wardsList, setWardsList] = useState<Ward[]>(MUNICIPAL_WARDS);
+
+  React.useEffect(() => {
+    import("../services/waterScheduleService").then(({ waterScheduleService }) => {
+      waterScheduleService.getWards().then((data) => {
+        if (data && data.length > 0) {
+          setWardsList(data);
+          if (params.selectedWardId) {
+            const found = data.find((w) => w.id === params.selectedWardId || String(w.number) === params.selectedWardId);
+            if (found) setSelectedWard(found);
+          }
+        }
+      });
+    });
+  }, [params.selectedWardId]);
+
   /** Filter wards matching ward name OR ward number */
   const filteredWards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return MUNICIPAL_WARDS;
-    return MUNICIPAL_WARDS.filter(
+    if (!q) return wardsList;
+    return wardsList.filter(
       (w) =>
         w.name.toLowerCase().includes(q) ||
         w.sectorName.toLowerCase().includes(q) ||
         String(w.number).includes(q) ||
         w.code.toLowerCase().includes(q)
     );
-  }, [searchQuery]);
+  }, [searchQuery, wardsList]);
 
   const handleSelectWard = useCallback((ward: Ward) => {
     setSelectedWard(ward);

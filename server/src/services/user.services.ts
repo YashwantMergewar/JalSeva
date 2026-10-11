@@ -27,6 +27,9 @@ const publicUserSelect = {
     mobile_no: true,
     userType: true,
     roleId: true,
+    role: {
+        select: { name: true },
+    },
     isActive: true,
     createdAt: true,
     updatedAt: true,
@@ -116,6 +119,11 @@ export const authenticateUser = async (
                 { email: identifier.toLowerCase() },
                 { mobile_no: identifier },
             ],
+        },
+        include: {
+            role: {
+                select: { name: true },
+            },
         },
     });
 

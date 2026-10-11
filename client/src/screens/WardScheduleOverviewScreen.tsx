@@ -45,30 +45,24 @@ export default function WardScheduleOverviewScreen() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const foundWard = getWardById(resolvedWardId);
-    setWard(foundWard);
+    let isMounted = true;
+    setIsLoading(true);
+    import("../services/waterScheduleService").then(({ waterScheduleService }) => {
+      waterScheduleService.getWardScheduleOverview(resolvedWardId, selectedDateKey).then((details) => {
+        if (!isMounted) return;
+        if (details) {
+          setWard(details.ward);
+          setSelectedSchedule(details.selectedSchedule);
+          setUpcomingSchedules(details.upcomingSchedules);
+        }
+        setIsLoading(false);
+      });
+    });
 
-    const group = MOCK_WARD_SCHEDULES.find(
-      (g) => g.wardId === String(resolvedWardId)
-    );
-    const schedules = group?.schedules ?? [];
-
-    const todaySchedule = schedules.find((s) => s.dateKey === selectedDateKey);
-    setSelectedSchedule(todaySchedule || schedules[0]);
-
-    const upcoming = schedules.filter((s) => s.dateKey !== TODAY_KEY);
-    setUpcomingSchedules(upcoming);
-    setIsLoading(false);
-  }, [resolvedWardId]);
-
-  useEffect(() => {
-    const group = MOCK_WARD_SCHEDULES.find(
-      (g) => g.wardId === String(resolvedWardId)
-    );
-    const schedules = group?.schedules ?? [];
-    const schedule = schedules.find((s) => s.dateKey === selectedDateKey);
-    setSelectedSchedule(schedule || schedules[0]);
-  }, [selectedDateKey, resolvedWardId]);
+    return () => {
+      isMounted = false;
+    };
+  }, [resolvedWardId, selectedDateKey]);
 
   const handleSelectDate = useCallback((dateKey: string) => {
     setSelectedDateKey(dateKey);

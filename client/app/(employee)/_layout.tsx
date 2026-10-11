@@ -1,4 +1,4 @@
-import { Tabs, useRouter } from "expo-router";
+import { Redirect, Tabs, useRouter, useSegments } from "expo-router";
 import {
   House,
   ClipboardList,
@@ -25,6 +25,7 @@ import { useAuth } from "../../src/context/AuthContext";
 export default function EmployeeTabsLayout() {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const router = useRouter();
+  const segments = useSegments();
 
   if (isLoading) {
     return (
@@ -35,11 +36,17 @@ export default function EmployeeTabsLayout() {
     );
   }
 
-  // Determine role:
-  // Role string from role relation or mock
-  const roleName = ((user as any)?.role?.name || (user as any)?.roleName || (user as any)?.role || "").toString().toUpperCase();
-  const isAdmin = user?.userType === "EMPLOYEE" && (roleName.includes("ADMIN") || (user as any)?.isAdmin);
+  const isAdmin = user?.userType === "EMPLOYEE" && user.role?.name.trim().toUpperCase() === "ADMIN";
+  const isPlumber = user?.userType === "EMPLOYEE" && user.role?.name.trim().toUpperCase() === "PLUMBER";
   const isAuthorizedEmployee = (user?.userType === "EMPLOYEE" || !isAuthenticated) && !isAdmin;
+  const currentRoute = segments[segments.length - 1];
+  const plumberCanAccessRoute =
+    currentRoute === "(employee)" ||
+    currentRoute === "profile";
+
+  if (isAuthenticated && isPlumber && !plumberCanAccessRoute) {
+    return <Redirect href="/(employee)" />;
+  }
 
   // Strict check: If user is authenticated as Admin or Citizen, restrict access
   if (isAuthenticated && !isAuthorizedEmployee) {
@@ -117,14 +124,20 @@ export default function EmployeeTabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
+          title: isPlumber ? "Dispatches" : "Home",
           tabBarIcon: ({ color, focused }) => (
             <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
-              <House
+              {isPlumber ? (
+                <Wrench
+                  color={focused ? "#0040a1" : color}
+                  size={22}
+                  strokeWidth={focused ? 2.2 : 1.8}
+                />
+              ) : <House
                 color={focused ? "#0040a1" : color}
                 size={22}
                 strokeWidth={focused ? 2.2 : 1.8}
-              />
+              />}
             </View>
           ),
         }}
@@ -135,6 +148,7 @@ export default function EmployeeTabsLayout() {
         name="services"
         options={{
           title: "Services",
+          href: isPlumber ? null : undefined,
           tabBarIcon: ({ color, focused }) => (
             <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
               <Wrench
@@ -152,6 +166,7 @@ export default function EmployeeTabsLayout() {
         name="complaints"
         options={{
           title: "Complaints",
+          href: isPlumber ? null : undefined,
           tabBarIcon: ({ color, focused }) => (
             <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
               <ClipboardList
@@ -169,6 +184,7 @@ export default function EmployeeTabsLayout() {
         name="tasks"
         options={{
           title: "Tasks",
+          href: isPlumber ? null : undefined,
           tabBarIcon: ({ color, focused }) => (
             <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
               <Briefcase

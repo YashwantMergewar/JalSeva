@@ -39,15 +39,23 @@ export default function ScheduleDetailScreen() {
 
   useEffect(() => {
     const resolvedWardId = wardId ?? "5";
-    const foundWard = getWardById(resolvedWardId);
-    setWard(foundWard);
+    let isMounted = true;
+    setIsLoading(true);
 
-    const group = MOCK_WARD_SCHEDULES.find(
-      (g) => g.wardId === String(resolvedWardId)
-    );
-    const found = group?.schedules.find((s) => s.id === scheduleId);
-    setSchedule(found || group?.schedules[0]);
-    setIsLoading(false);
+    import("../services/waterScheduleService").then(({ waterScheduleService }) => {
+      waterScheduleService.getScheduleDetail(resolvedWardId, scheduleId ?? "").then((result) => {
+        if (!isMounted) return;
+        if (result) {
+          setWard(result.ward);
+          setSchedule(result.schedule);
+        }
+        setIsLoading(false);
+      });
+    });
+
+    return () => {
+      isMounted = false;
+    };
   }, [wardId, scheduleId]);
 
   const handleBackToOverview = useCallback(() => {

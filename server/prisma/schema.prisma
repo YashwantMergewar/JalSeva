@@ -264,14 +264,14 @@ model WaterDispatch {
   actualStartTime DateTime?
   actualEndTime   DateTime?
   remarks         String?
-  tartedAt        DateTime?
+  startedAt       DateTime?      
   completedAt     DateTime?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
-  plumberId       String
+  plumberId       String?
 
   schedule WaterSchedule @relation(fields: [scheduleId], references: [id])
-  plumber  User          @relation("WaterDispatchesAsPlumber", fields: [plumberId], references: [id])
+  plumber  User?         @relation("WaterDispatchesAsPlumber", fields: [plumberId], references: [id])
 
   @@index([scheduleId])
   @@index([plumberId])

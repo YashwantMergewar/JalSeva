@@ -39,20 +39,56 @@ function InfoRow({ label, value, highlight }: { label: string; value: string; hi
 
 export default function ScheduleDetailScreen() {
   const router = useRouter();
-  const { ward } = useLocalSearchParams<{ ward?: string }>();
-  const [schedule, setSchedule] = useState<WaterSchedule | null>(null);
+  const { ward, scheduleId } = useLocalSearchParams<{ ward?: string; scheduleId?: string }>();
+  const [schedule, setSchedule] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (ward) {
+    let isMounted = true;
+    if (scheduleId) {
+      import("../../src/services/waterSchedule.service").then(({ waterScheduleService }) => {
+        waterScheduleService.fetchScheduleById(scheduleId).then((res) => {
+          if (!isMounted) return;
+          if (res) {
+            setSchedule({
+              id: res.id,
+              ward: res.wardName,
+              area: res.wardDescription || res.wardName,
+              date: res.scheduledDate,
+              startTime: res.startTime,
+              endTime: res.endTime,
+              durationMinutes: res.durationMinutes,
+              status: res.status === "ONGOING" ? "Active" : res.status === "CANCELLED" ? "Cancelled" : "Active",
+              rawStatus: res.status,
+              dispatchStatusLabel: res.dispatch?.statusLabel,
+              dispatchStatus: res.dispatch?.dispatchStatus,
+              plumberName: res.dispatch?.plumber?.fullname,
+              startedAt: res.dispatch?.startedAt,
+              completedAt: res.dispatch?.completedAt,
+              rescheduleReason: res.rescheduleReason,
+              updatedBy: "Municipal Staff",
+              updatedAt: res.updatedAt,
+            });
+          }
+          setLoading(false);
+        }).catch(() => {
+          if (isMounted) setLoading(false);
+        });
+      });
+    } else if (ward) {
       employeeService.getScheduleByWard(ward).then((s) => {
+        if (!isMounted) return;
         setSchedule(s);
         setLoading(false);
       });
     } else {
       setLoading(false);
     }
-  }, [ward]);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [ward, scheduleId]);
 
   if (!schedule && !loading) {
     return (
@@ -70,12 +106,12 @@ export default function ScheduleDetailScreen() {
     );
   }
 
-  const statusConfig = {
+  const statusConfig: Record<string, { bg: string; text: string; icon: React.ReactNode }> = {
     Active: { bg: "#dcfce7", text: "#166534", icon: <CheckCircle2 size={14} color="#166534" strokeWidth={2} /> },
     Restricted: { bg: "#fef9c3", text: "#854d0e", icon: <AlertTriangle size={14} color="#d97706" strokeWidth={2} /> },
     Cancelled: { bg: "#fee2e2", text: "#991b1b", icon: <AlertTriangle size={14} color="#dc2626" strokeWidth={2} /> },
   };
-  const sc = schedule ? (statusConfig[schedule.status] ?? statusConfig.Active) : statusConfig.Active;
+  const sc = schedule ? (statusConfig[schedule.status] ?? statusConfig.Active!) : statusConfig.Active!;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
@@ -132,6 +168,12 @@ export default function ScheduleDetailScreen() {
             <View style={styles.divider} />
             <InfoRow label="Duration" value={`${schedule.durationMinutes} minutes`} />
             <View style={styles.divider} />
+            {schedule.dispatchStatusLabel && (
+              <>
+                <InfoRow label="Field Dispatch Status" value={schedule.dispatchStatusLabel} highlight />
+                <View style={styles.divider} />
+              </>
+            )}
             <InfoRow label="Updated By" value={schedule.updatedBy} />
             <View style={styles.divider} />
             <InfoRow label="Last Updated" value={schedule.updatedAt} />
