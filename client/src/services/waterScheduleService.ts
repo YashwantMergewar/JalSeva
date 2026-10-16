@@ -67,7 +67,7 @@ export const waterScheduleService = {
       const res = await apiClient.get<{ success: boolean; data: any[] }>(API_ENDPOINTS.PUBLIC.WARDS);
       if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
         return res.data.data.map((w) => ({
-          id: String(w.number || w.wardNumber),
+          id: String(w.id ?? w.number ?? w.wardNumber),
           code: `W-${String(w.number || w.wardNumber).padStart(2, "0")}`,
           number: w.number || w.wardNumber,
           name: w.name,
@@ -95,7 +95,7 @@ export const waterScheduleService = {
    */
   getWardScheduleOverview: async (
     wardId: string,
-    dateKey: string = "2026-10-07"
+    dateKey: string = CALENDAR_DAYS[0]?.dateKey || new Date().toISOString().split("T")[0]!
   ): Promise<WardScheduleDetails | null> => {
     const ward = await waterScheduleService.getWardById(wardId);
     if (!ward) return null;
@@ -112,8 +112,9 @@ export const waterScheduleService = {
 
         const selectedSchedule =
           mappedSchedules.find((s) => s.dateKey === dateKey) || mappedSchedules[0];
-        const todaySchedule = mappedSchedules[0];
-        const upcomingSchedules = mappedSchedules.slice(1);
+        const todayKey = CALENDAR_DAYS[0]?.dateKey;
+        const todaySchedule = mappedSchedules.find((s) => s.dateKey === todayKey) || mappedSchedules[0];
+        const upcomingSchedules = mappedSchedules.filter((s) => s.id !== todaySchedule?.id);
 
         return {
           ward,
@@ -124,25 +125,14 @@ export const waterScheduleService = {
         };
       }
     } catch {
-      // Offline / fallback to mock
+      // Offline / error
     }
-
-    // Fallback
-    const group = MOCK_WARD_SCHEDULES.find((g) => g.wardId === String(wardId));
-    const schedules = group ? group.schedules : [];
-
-    const selectedSchedule =
-      schedules.find((s) => s.dateKey === dateKey) || schedules[0];
-    const todaySchedule = schedules.find((s) => s.dateKey === "2026-10-07");
-    const upcomingSchedules = schedules.filter(
-      (s) => s.dateKey !== "2026-10-07"
-    );
 
     return {
       ward,
-      selectedSchedule,
-      todaySchedule,
-      upcomingSchedules,
+      selectedSchedule: undefined,
+      todaySchedule: undefined,
+      upcomingSchedules: [],
       calendarDays: CALENDAR_DAYS,
     };
   },
@@ -166,21 +156,10 @@ export const waterScheduleService = {
         return { ward, schedule };
       }
     } catch {
-      // Offline fallback
+      // Offline / not found
     }
 
-    const group = MOCK_WARD_SCHEDULES.find((g) => g.wardId === String(wardId));
-    if (!group) return null;
-
-    const schedule =
-      group.schedules.find((s) => s.id === scheduleId) || group.schedules[0];
-
-    if (!schedule) return null;
-
-    return {
-      ward,
-      schedule,
-    };
+    return null;
   },
 
   /**

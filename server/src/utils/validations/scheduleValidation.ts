@@ -9,7 +9,8 @@ export const createScheduleSchema = z.object({
   startTime: z.string().trim().min(1, "Start time is required"),
   endTime: z.string().trim().min(1, "End time is required"),
   remarks: z.string().trim().max(500, "Remarks must not exceed 500 characters").optional(),
-  plumberId: z.string().trim().optional(),
+  plumberId: z.string().trim().min(1, "Please select an assigned plumber for this schedule"),
+  repeatDays: z.coerce.number().int().min(1).max(30).default(7).optional(),
 });
 
 export const rescheduleScheduleSchema = z.object({

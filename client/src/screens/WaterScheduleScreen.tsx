@@ -20,6 +20,7 @@ import {
   CheckCircle2,
   Calendar,
   AlertCircle,
+  Droplets,
   X,
 } from "lucide-react-native";
 import CitizenHeader from "../components/CitizenHeader";
@@ -27,12 +28,11 @@ import StatusBadge from "../components/StatusBadge";
 import {
   mockAnnouncement,
   mockTodaySchedules,
-  mockUpcomingSchedules,
-  mockWeeklySchedules,
   MUNICIPAL_WARDS,
   WaterScheduleItem,
   waterScheduleService,
 } from "../services/waterSchedule.service";
+import { subscribeToWaterEvents } from "../lib/socket";
 
 export default function WaterScheduleScreen() {
   const router = useRouter();
@@ -40,8 +40,8 @@ export default function WaterScheduleScreen() {
   const [selectedWard, setSelectedWard] = useState<number | null>(null);
   const [showWardModal, setShowWardModal] = useState(false);
   const [selectedScheduleDetail, setSelectedScheduleDetail] = useState<WaterScheduleItem | null>(null);
-  const [schedules, setSchedules] = useState<WaterScheduleItem[]>(mockTodaySchedules);
-  const [upcoming, setUpcoming] = useState<WaterScheduleItem[]>(mockUpcomingSchedules);
+  const [schedules, setSchedules] = useState<WaterScheduleItem[]>([]);
+  const [upcoming, setUpcoming] = useState<WaterScheduleItem[]>([]);
   const [loading, setLoading] = useState(false);
 
   const fetchScheduleData = React.useCallback(async () => {
@@ -51,10 +51,11 @@ export default function WaterScheduleScreen() {
         waterScheduleService.getTodaySchedules(selectedWard || undefined),
         waterScheduleService.getUpcomingSchedules(),
       ]);
-      if (todayData && todayData.length > 0) setSchedules(todayData);
-      if (upcomingData && upcomingData.length > 0) setUpcoming(upcomingData);
+      setSchedules(todayData || []);
+      setUpcoming(upcomingData || []);
     } catch {
-      // Offline fallback
+      setSchedules([]);
+      setUpcoming([]);
     } finally {
       setLoading(false);
     }
@@ -62,9 +63,19 @@ export default function WaterScheduleScreen() {
 
   React.useEffect(() => {
     fetchScheduleData();
+
+    // Instant real-time updates via Socket.IO
+    const unsubscribe = subscribeToWaterEvents((event) => {
+      console.log(`[Socket.io CitizenScreen] Real-time event received: ${event}`);
+      fetchScheduleData();
+    });
+
+    return () => {
+      unsubscribe();
+    };
   }, [fetchScheduleData]);
 
-  const mainSchedule = schedules[0] || mockTodaySchedules[0];
+  const mainSchedule = schedules[0] || null;
   const otherSchedules = schedules.slice(1);
 
   const filteredOtherSchedules = selectedWard
@@ -168,109 +179,137 @@ export default function WaterScheduleScreen() {
         {activeTab === "today" && (
           <View>
             {/* Primary Citizen Ward Card */}
-            <View style={styles.heroScheduleCard}>
-              <View style={styles.cardHeaderRow}>
-                <View>
-                  <Text style={styles.areaTitle}>{mainSchedule.areaName}</Text>
-                  <Text style={styles.areaDate}>Oct 24, 2026 • Tuesday</Text>
-                </View>
-                <StatusBadge status={mainSchedule.status} />
-              </View>
-
-              <View style={styles.statsRow}>
-                <View style={styles.statBox}>
-                  <Text style={styles.statLabel}>Supply Time</Text>
-                  <Text style={styles.statValue}>
-                    {mainSchedule.startTime} - {mainSchedule.endTime}
-                  </Text>
-                </View>
-                <View style={styles.statBox}>
-                  <Text style={styles.statLabel}>Duration</Text>
-                  <Text style={styles.statValue}>{mainSchedule.duration}</Text>
-                </View>
-              </View>
-
-              <View style={styles.actionButtonsRow}>
-                <Pressable
-                  style={styles.reportIssueBtn}
-                  onPress={() => handleReportIssue(mainSchedule)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Report Issue"
-                >
-                  <Text style={styles.reportIssueBtnText}>Report Issue</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.shareBtn}
-                  onPress={handleShare}
-                  accessibilityRole="button"
-                  accessibilityLabel="Share Schedule"
-                >
-                  <Share2 size={20} color="#0040a1" strokeWidth={2} />
-                </Pressable>
-              </View>
-            </View>
-
-            {/* Other Areas Today List */}
-            <View style={styles.otherAreasSection}>
-              <Text style={styles.otherAreasTitle}>Other Areas Today</Text>
-
-              {filteredOtherSchedules.map((schedule) => (
-                <Pressable
-                  key={schedule.id}
-                  style={({ pressed }) => [
-                    styles.areaListItem,
-                    pressed && styles.areaListItemPressed,
-                  ]}
-                  onPress={() => setSelectedScheduleDetail(schedule)}
-                >
-                  <View style={styles.clockIconCircle}>
-                    <Clock size={20} color="#64748b" strokeWidth={1.8} />
+            {mainSchedule ? (
+              <View style={styles.heroScheduleCard}>
+                <View style={styles.cardHeaderRow}>
+                  <View>
+                    <Text style={styles.areaTitle}>{mainSchedule.areaName}</Text>
+                    <Text style={styles.areaDate}>{mainSchedule.date} • {mainSchedule.dayOfWeek}</Text>
                   </View>
+                  <StatusBadge status={mainSchedule.status} />
+                </View>
 
-                  <View style={styles.areaListInfo}>
-                    <Text style={styles.areaListName}>{schedule.areaName}</Text>
-                    <Text style={styles.areaListTime}>
-                      {schedule.startTime} - {schedule.endTime} • {schedule.duration}
+                <View style={styles.statsRow}>
+                  <View style={styles.statBox}>
+                    <Text style={styles.statLabel}>Supply Time</Text>
+                    <Text style={styles.statValue}>
+                      {mainSchedule.startTime} - {mainSchedule.endTime}
                     </Text>
                   </View>
-
-                  <View style={styles.areaListRight}>
-                    {schedule.status === "Delayed" && (
-                      <View style={styles.miniAlertPill}>
-                        <Text style={styles.miniAlertText}>Delayed</Text>
-                      </View>
-                    )}
-                    <ChevronRight size={18} color="#94a3b8" />
+                  <View style={styles.statBox}>
+                    <Text style={styles.statLabel}>Duration</Text>
+                    <Text style={styles.statValue}>{mainSchedule.duration}</Text>
                   </View>
-                </Pressable>
-              ))}
-            </View>
+                </View>
+
+                <View style={styles.actionButtonsRow}>
+                  <Pressable
+                    style={styles.reportIssueBtn}
+                    onPress={() => handleReportIssue(mainSchedule)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Report Issue"
+                  >
+                    <Text style={styles.reportIssueBtnText}>Report Issue</Text>
+                  </Pressable>
+
+                  <Pressable
+                    style={styles.shareBtn}
+                    onPress={handleShare}
+                    accessibilityRole="button"
+                    accessibilityLabel="Share Schedule"
+                  >
+                    <Share2 size={20} color="#0040a1" strokeWidth={2} />
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <View style={[styles.heroScheduleCard, { alignItems: "center", paddingVertical: 32 }]}>
+                <Droplets size={38} color="#94a3b8" />
+                <Text style={[styles.areaTitle, { marginTop: 12, textAlign: "center" }]}>
+                  No Supply Scheduled Today
+                </Text>
+                <Text style={[styles.areaDate, { marginTop: 6, textAlign: "center" }]}>
+                  {selectedWard
+                    ? `No active water distribution windows published for Ward ${selectedWard} today.`
+                    : "No active water distribution windows currently published for today."}
+                </Text>
+              </View>
+            )}
+
+            {/* Other Areas Today List */}
+            {filteredOtherSchedules.length > 0 && (
+              <View style={styles.otherAreasSection}>
+                <Text style={styles.otherAreasTitle}>Other Areas Today</Text>
+
+                {filteredOtherSchedules.map((schedule) => (
+                  <Pressable
+                    key={schedule.id}
+                    style={({ pressed }) => [
+                      styles.areaListItem,
+                      pressed && styles.areaListItemPressed,
+                    ]}
+                    onPress={() => setSelectedScheduleDetail(schedule)}
+                  >
+                    <View style={styles.clockIconCircle}>
+                      <Clock size={20} color="#64748b" strokeWidth={1.8} />
+                    </View>
+
+                    <View style={styles.areaListInfo}>
+                      <Text style={styles.areaListName}>{schedule.areaName}</Text>
+                      <Text style={styles.areaListTime}>
+                        {schedule.startTime} - {schedule.endTime} • {schedule.duration}
+                      </Text>
+                    </View>
+
+                    <View style={styles.areaListRight}>
+                      {schedule.status === "Delayed" && (
+                        <View style={styles.miniAlertPill}>
+                          <Text style={styles.miniAlertText}>Delayed</Text>
+                        </View>
+                      )}
+                      <ChevronRight size={18} color="#94a3b8" />
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            )}
           </View>
         )}
 
         {activeTab === "upcoming" && (
           <View style={styles.upcomingList}>
-            {mockUpcomingSchedules.map((item) => (
-              <View key={item.id} style={styles.upcomingCard}>
-                <View style={styles.upcomingTop}>
-                  <View>
-                    <Text style={styles.upcomingArea}>{item.areaName}</Text>
-                    <Text style={styles.upcomingDay}>
-                      {item.dayOfWeek} • {item.date}
+            {upcoming.length === 0 ? (
+              <View style={[styles.heroScheduleCard, { alignItems: "center", paddingVertical: 32 }]}>
+                <Clock size={36} color="#94a3b8" />
+                <Text style={[styles.areaTitle, { marginTop: 12, textAlign: "center" }]}>
+                  No Upcoming Schedules
+                </Text>
+                <Text style={[styles.areaDate, { marginTop: 6, textAlign: "center" }]}>
+                  Upcoming water distribution timetables will appear once published by the Jal Board Engineer.
+                </Text>
+              </View>
+            ) : (
+              upcoming.map((item) => (
+                <View key={item.id} style={styles.upcomingCard}>
+                  <View style={styles.upcomingTop}>
+                    <View>
+                      <Text style={styles.upcomingArea}>{item.areaName}</Text>
+                      <Text style={styles.upcomingDay}>
+                        {item.dayOfWeek} • {item.date}
+                      </Text>
+                    </View>
+                    <StatusBadge status={item.status} size="small" />
+                  </View>
+
+                  <View style={styles.upcomingTimeRow}>
+                    <Clock size={16} color="#0056d2" />
+                    <Text style={styles.upcomingTime}>
+                      {item.startTime} - {item.endTime} ({item.duration})
                     </Text>
                   </View>
-                  <StatusBadge status={item.status} size="small" />
                 </View>
-
-                <View style={styles.upcomingTimeRow}>
-                  <Clock size={16} color="#0056d2" />
-                  <Text style={styles.upcomingTime}>
-                    {item.startTime} - {item.endTime} ({item.duration})
-                  </Text>
-                </View>
-              </View>
-            ))}
+              ))
+            )}
           </View>
         )}
 
@@ -278,21 +317,27 @@ export default function WaterScheduleScreen() {
           <View style={styles.weeklyCard}>
             <View style={styles.weeklyHeader}>
               <Calendar size={18} color="#0040a1" />
-              <Text style={styles.weeklyTitle}>Ward 4 - Standard Weekly Roster</Text>
+              <Text style={styles.weeklyTitle}>Municipal Weekly Water Roster</Text>
             </View>
 
-            {mockWeeklySchedules.map((dayItem, idx) => (
-              <View key={dayItem.day} style={styles.weeklyRow}>
-                <View style={styles.weeklyDayCol}>
-                  <Text style={styles.weeklyDayText}>{dayItem.day}</Text>
-                  <Text style={styles.weeklyDateText}>{dayItem.date}</Text>
-                </View>
-                <Text style={styles.weeklyTimeText}>{dayItem.time}</Text>
-                <View style={styles.weeklyStatusCol}>
-                  <StatusBadge status={dayItem.status} size="small" />
-                </View>
+            {schedules.length === 0 ? (
+              <View style={{ paddingVertical: 24, alignItems: "center" }}>
+                <Text style={{ fontSize: 13, color: "#64748b", textAlign: "center" }}>
+                  Active weekly roster timings are loaded from current municipal ward schedules.
+                </Text>
               </View>
-            ))}
+            ) : (
+              schedules.slice(0, 7).map((item) => (
+                <View key={item.id} style={styles.weeklyRow}>
+                  <View style={styles.weeklyDayCol}>
+                    <Text style={styles.weeklyDayText}>{item.dayOfWeek}</Text>
+                    <Text style={styles.weeklyDateText}>{item.date}</Text>
+                  </View>
+                  <Text style={styles.weeklyTimeText}>{item.startTime} - {item.endTime}</Text>
+                  <StatusBadge status={item.status} size="small" />
+                </View>
+              ))
+            )}
           </View>
         )}
 

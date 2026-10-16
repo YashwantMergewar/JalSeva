@@ -432,19 +432,7 @@ const WARD_AREAS: Record<string, string> = {
   "Ward 13": "Nehru Nagar", "Ward 14": "MG Road Zone", "Ward 15": "New Colony",
 };
 
-let schedules: WaterSchedule[] = WARDS.map((ward, i) => ({
-  id: `sched-${i + 1}`,
-  ward,
-  area: WARD_AREAS[ward],
-  date: "Oct 24, 2026",
-  startTime: i % 3 === 0 ? "06:00 AM" : i % 3 === 1 ? "07:00 AM" : "08:00 AM",
-  endTime: i % 3 === 0 ? "07:00 AM" : i % 3 === 1 ? "08:00 AM" : "09:00 AM",
-  durationMinutes: 60,
-  status: i === 2 ? "Restricted" : "Active",
-  updatedBy: "Rahul Patil (Engineer)",
-  updatedAt: "Oct 23, 2026 • 06:00 PM",
-  rescheduleReason: i === 2 ? "Main pipeline maintenance in the area." : undefined,
-}));
+let schedules: WaterSchedule[] = [];
 
 let consumers: Consumer[] = [
   { id: "con-1", consumerNumber: "WAT-9021", name: "Rajesh Kumar", mobile: "+91 98765 43210", ward: "Ward 4", area: "Sector 12", connectionType: "Residential", meterNumber: "MTR-4421", connectionDate: "Jan 15, 2020", status: "Active", address: "42, MG Road, Sector 12" },

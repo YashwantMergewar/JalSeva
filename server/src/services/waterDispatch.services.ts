@@ -2,7 +2,20 @@ import { prisma } from "../config/db.js";
 import { ApiError } from "../utils/ApiError.js";
 import { emitRealTimeEvent } from "../config/socket.js";
 import { formatDispatchLabel, formatScheduleResponse } from "./waterSchedule.services.js";
+import { formatTimeDisplay } from "../utils/dateTime.js";
 import type { PlumberDispatchActionInput } from "../utils/validations/scheduleValidation.js";
+
+function isTodayDate(scheduledDate: Date | string): boolean {
+  const schedDateStr = scheduledDate instanceof Date
+    ? scheduledDate.toISOString().split("T")[0]
+    : String(scheduledDate).split("T")[0];
+
+  const now = new Date();
+  const nowLocalStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const nowUtcStr = now.toISOString().split("T")[0];
+
+  return schedDateStr === nowLocalStr || schedDateStr === nowUtcStr;
+}
 
 /**
  * Service: List dispatches accessible to Plumber
@@ -15,6 +28,8 @@ export async function listPlumberDispatchesService(
     schedule: {
       status: { not: "CANCELLED" },
     },
+    // A plumber can ONLY view dispatches assigned to them
+    plumberId: plumberUserId,
   };
 
   if (filters.status && filters.status !== "All") {
@@ -24,12 +39,6 @@ export async function listPlumberDispatchesService(
   if (filters.wardId) {
     whereClause.schedule.wardId = filters.wardId;
   }
-
-  // A plumber can view dispatches assigned to them OR unassigned (pending) dispatches in the municipality
-  whereClause.OR = [
-    { plumberId: plumberUserId },
-    { plumberId: null },
-  ];
 
   const dispatches = await prisma.waterDispatch.findMany({
     where: whereClause,
@@ -129,9 +138,20 @@ export async function startPlumberDispatchService(
     throw new ApiError(400, "Cannot start dispatch for a cancelled water schedule");
   }
 
-  // Authorization check: If already assigned to another plumber, reject
-  if (dispatch.plumberId && dispatch.plumberId !== plumberUserId) {
-    throw new ApiError(403, "This dispatch is assigned to a different plumber");
+  // Authorization check: Must be assigned to this plumber
+  if (dispatch.plumberId !== plumberUserId) {
+    throw new ApiError(403, "You are not assigned to this water dispatch schedule");
+  }
+
+  // Date restriction: Can only start on the scheduled date
+  if (!isTodayDate(dispatch.schedule.scheduledDate)) {
+    const dateStr = dispatch.schedule.scheduledDate instanceof Date
+      ? dispatch.schedule.scheduledDate.toISOString().split("T")[0]
+      : String(dispatch.schedule.scheduledDate).split("T")[0];
+    throw new ApiError(
+      400,
+      `Cannot start dispatch: Water publishing actions can only be performed on the scheduled date (${dateStr}).`
+    );
   }
 
   // Allowed transition check: Must be PENDING
@@ -208,9 +228,20 @@ export async function completePlumberDispatchService(
     throw new ApiError(404, "Water dispatch record not found");
   }
 
-  // Authorization check
-  if (dispatch.plumberId && dispatch.plumberId !== plumberUserId) {
-    throw new ApiError(403, "This dispatch is assigned to a different plumber");
+  // Authorization check: Must be assigned to this plumber
+  if (dispatch.plumberId !== plumberUserId) {
+    throw new ApiError(403, "You are not assigned to this water dispatch schedule");
+  }
+
+  // Date restriction: Can only complete on the scheduled date
+  if (!isTodayDate(dispatch.schedule.scheduledDate)) {
+    const dateStr = dispatch.schedule.scheduledDate instanceof Date
+      ? dispatch.schedule.scheduledDate.toISOString().split("T")[0]
+      : String(dispatch.schedule.scheduledDate).split("T")[0];
+    throw new ApiError(
+      400,
+      `Cannot complete dispatch: Actions can only be performed on the scheduled date (${dateStr}).`
+    );
   }
 
   // Allowed transition check: Must be DISPATCHED or IN_PROGRESS
@@ -221,7 +252,15 @@ export async function completePlumberDispatchService(
     );
   }
 
+  // Time restriction: Plumber can only complete after scheduled window end time has passed
   const now = new Date();
+  const scheduledEndTime = new Date(dispatch.schedule.endTime);
+  if (now.getTime() < scheduledEndTime.getTime()) {
+    throw new ApiError(
+      400,
+      `Cannot complete dispatch before scheduled end time (${formatTimeDisplay(scheduledEndTime)}). Water distribution is actively in progress.`
+    );
+  }
   const updated = await prisma.waterDispatch.update({
     where: { id: dispatchId },
     data: {

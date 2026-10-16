@@ -110,7 +110,32 @@ export function formatDispatchLabel(status: string): string {
 }
 
 /**
+ * Service: List all active Plumbers for Engineer assignment dropdown
+ */
+export async function getPlumbersService() {
+  const plumbers = await prisma.user.findMany({
+    where: {
+      userType: "EMPLOYEE",
+      isActive: true,
+      role: {
+        name: "PLUMBER",
+      },
+    },
+    select: {
+      id: true,
+      fullname: true,
+      email: true,
+      employeeId: true,
+      mobile_no: true,
+    },
+    orderBy: { fullname: "asc" },
+  });
+  return plumbers;
+}
+
+/**
  * Service: Create a new water supply schedule (Engineer only)
+ * Schedules for the selected date and following dates (default 7 days).
  */
 export async function createWaterScheduleService(
   input: CreateScheduleInput,
@@ -135,102 +160,115 @@ export async function createWaterScheduleService(
     throw new ApiError(404, `Ward with ID or number "${input.wardId}" not found`);
   }
 
-  // 2. Parse dates and times
-  const startDate = combineDateAndTimeToDate(input.scheduledDate, input.startTime);
-  const endDate = combineDateAndTimeToDate(input.scheduledDate, input.endTime);
-
-  if (endDate.getTime() <= startDate.getTime()) {
-    throw new ApiError(400, "End time must be later than start time for single-day schedule");
+  // 2. Validate plumberId (mandatory association by engineer)
+  if (!input.plumberId) {
+    throw new ApiError(400, "Please select an assigned plumber for this ward schedule");
   }
 
-  // 3. Check for overlapping active schedules for the same ward
-  const overlapping = await prisma.waterSchedule.findFirst({
-    where: {
-      wardId: ward.id,
-      status: { not: "CANCELLED" },
-      scheduledDate: new Date(input.scheduledDate),
-      OR: [
-        {
-          startTime: { lte: startDate },
-          endTime: { gt: startDate },
-        },
-        {
-          startTime: { lt: endDate },
-          endTime: { gte: endDate },
-        },
-        {
-          startTime: { gte: startDate },
-          endTime: { lte: endDate },
-        },
-      ],
-    },
+  const plumberUser = await prisma.user.findUnique({
+    where: { id: input.plumberId },
+    include: { role: true },
   });
-
-  if (overlapping) {
-    throw new ApiError(
-      409,
-      `A conflicting schedule exists for this ward (${ward.name}) during ${input.startTime} - ${input.endTime}.`
-    );
+  if (!plumberUser || plumberUser.role?.name !== "PLUMBER") {
+    throw new ApiError(400, "The selected plumber does not exist or does not have the PLUMBER role");
   }
+  const assignedPlumberId = plumberUser.id;
 
-  // 4. Validate plumberId if supplied
-  let assignedPlumberId: string | null = null;
-  if (input.plumberId) {
-    const plumberUser = await prisma.user.findUnique({
-      where: { id: input.plumberId },
-      include: { role: true },
-    });
-    if (!plumberUser || plumberUser.role?.name !== "PLUMBER") {
-      throw new ApiError(400, "The provided plumberId does not belong to a valid Plumber");
+  // 3. Parse base date and schedule for all following dates (repeatDays)
+  const repeatDays = Math.max(1, Math.min(30, input.repeatDays ?? 7));
+  const createdList: any[] = [];
+
+  const baseParts = input.scheduledDate.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const baseYear = baseParts && baseParts[1] ? parseInt(baseParts[1], 10) : new Date().getFullYear();
+  const baseMonth = baseParts && baseParts[2] ? parseInt(baseParts[2], 10) - 1 : new Date().getMonth();
+  const baseDay = baseParts && baseParts[3] ? parseInt(baseParts[3], 10) : new Date().getDate();
+
+  for (let offset = 0; offset < repeatDays; offset++) {
+    const currentDayObj = new Date(baseYear, baseMonth, baseDay + offset);
+    const dateStr = `${currentDayObj.getFullYear()}-${String(currentDayObj.getMonth() + 1).padStart(2, "0")}-${String(currentDayObj.getDate()).padStart(2, "0")}`;
+
+    const startDate = combineDateAndTimeToDate(dateStr, input.startTime);
+    const endDate = combineDateAndTimeToDate(dateStr, input.endTime);
+
+    if (endDate.getTime() <= startDate.getTime()) {
+      throw new ApiError(400, "End time must be later than start time");
     }
-    assignedPlumberId = plumberUser.id;
+
+    const scheduledDateOnly = new Date(currentDayObj.getFullYear(), currentDayObj.getMonth(), currentDayObj.getDate());
+
+    // Check for overlapping active schedules for this ward on this date
+    const overlapping = await prisma.waterSchedule.findFirst({
+      where: {
+        wardId: ward.id,
+        status: { not: "CANCELLED" },
+        scheduledDate: scheduledDateOnly,
+        OR: [
+          { startTime: { lte: startDate }, endTime: { gt: startDate } },
+          { startTime: { lt: endDate }, endTime: { gte: endDate } },
+          { startTime: { gte: startDate }, endTime: { lte: endDate } },
+        ],
+      },
+    });
+
+    if (overlapping) {
+      if (offset === 0) {
+        throw new ApiError(
+          409,
+          `A conflicting schedule exists for ${ward.name} on ${dateStr} during ${input.startTime} - ${input.endTime}.`
+        );
+      }
+      // On following days, skip already existing conflicting dates
+      continue;
+    }
+
+    const newSchedule = await prisma.$transaction(async (tx) => {
+      const createdSchedule = await tx.waterSchedule.create({
+        data: {
+          wardId: ward.id,
+          scheduledDate: scheduledDateOnly,
+          startTime: startDate,
+          endTime: endDate,
+          status: "SCHEDULED",
+          createdBy: createdByUserId,
+        },
+      });
+
+      // Initialize dispatch in PENDING state with assigned plumber
+      await tx.waterDispatch.create({
+        data: {
+          scheduleId: createdSchedule.id,
+          dispatchStatus: "PENDING",
+          remarks: input.remarks ?? null,
+          plumberId: assignedPlumberId,
+        },
+      });
+
+      return tx.waterSchedule.findUniqueOrThrow({
+        where: { id: createdSchedule.id },
+        include: {
+          ward: true,
+          dispatches: {
+            include: { plumber: true },
+            orderBy: { createdAt: "desc" },
+          },
+          changeHistory: {
+            orderBy: { changedAt: "desc" },
+          },
+        },
+      });
+    });
+
+    const formatted = formatScheduleResponse(newSchedule);
+    createdList.push(formatted);
+    // Real-time broadcast
+    emitRealTimeEvent("waterSchedule:created", formatted, ward.id);
   }
 
-  // 5. Execute in Prisma transaction: Schedule + Initial Dispatch (PENDING)
-  const scheduledDateOnly = new Date(input.scheduledDate);
-  const newSchedule = await prisma.$transaction(async (tx) => {
-    const createdSchedule = await tx.waterSchedule.create({
-      data: {
-        wardId: ward.id,
-        scheduledDate: scheduledDateOnly,
-        startTime: startDate,
-        endTime: endDate,
-        status: "SCHEDULED",
-        createdBy: createdByUserId,
-      },
-    });
+  if (createdList.length === 0) {
+    throw new ApiError(409, "Schedules could not be created because conflicting slots already exist for these dates.");
+  }
 
-    // Initialize dispatch in PENDING state
-    await tx.waterDispatch.create({
-      data: {
-        scheduleId: createdSchedule.id,
-        dispatchStatus: "PENDING",
-        remarks: input.remarks ?? null,
-        plumberId: assignedPlumberId,
-      },
-    });
-
-    return tx.waterSchedule.findUniqueOrThrow({
-      where: { id: createdSchedule.id },
-      include: {
-        ward: true,
-        dispatches: {
-          include: { plumber: true },
-          orderBy: { createdAt: "desc" },
-        },
-        changeHistory: {
-          orderBy: { changedAt: "desc" },
-        },
-      },
-    });
-  });
-
-  const formatted = formatScheduleResponse(newSchedule);
-
-  // 6. Emit real-time update
-  emitRealTimeEvent("waterSchedule:created", formatted, ward.id);
-
-  return formatted;
+  return createdList[0];
 }
 
 /**

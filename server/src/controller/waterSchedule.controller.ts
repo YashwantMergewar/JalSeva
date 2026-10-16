@@ -15,6 +15,7 @@ import {
   rescheduleWaterScheduleService,
   cancelWaterScheduleService,
   listMunicipalWardsService,
+  getPlumbersService,
 } from "../services/waterSchedule.services.js";
 
 const getParam = (param: string | string[] | undefined): string =>
@@ -27,6 +28,17 @@ const getValidationErrorMessage = (error: ZodError, fallback: string) => {
   const firstIssue = error.issues[0];
   return firstIssue?.message || fallback;
 };
+
+/**
+ * GET /api/v1/water-schedules/plumbers
+ * Returns list of active plumbers for assignment dropdown
+ */
+export const getPlumbersController = AsyncHandler.wrap(
+  async (_req: Request, res: Response) => {
+    const plumbers = await getPlumbersService();
+    return res.status(200).json(ApiResponse.success("Plumbers retrieved successfully", plumbers));
+  }
+);
 
 /**
  * POST /api/v1/water-schedules

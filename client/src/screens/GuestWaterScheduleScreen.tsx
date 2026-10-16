@@ -18,21 +18,36 @@ import AdvisoryCard from "../components/guest/AdvisoryCard";
 import EmergencyContactCard from "../components/guest/EmergencyContactCard";
 
 import { Ward, MUNICIPAL_WARDS } from "../data/mockWards";
-import { MOCK_WARD_SCHEDULES, ScheduleItem } from "../data/mockWaterSchedules";
-
-const TODAY_KEY = "2026-10-07";
+import { ScheduleItem } from "../data/mockWaterSchedules";
+import { waterScheduleService } from "../services/waterScheduleService";
+import { subscribeToWaterEvents } from "../lib/socket";
 
 export default function GuestWaterScheduleScreen() {
   const router = useRouter();
 
-  const [selectedWard, setSelectedWard] = useState<Ward>(MUNICIPAL_WARDS[0]);
+  const [selectedWard, setSelectedWard] = useState<Ward>(MUNICIPAL_WARDS[0]!);
   const [todaySchedule, setTodaySchedule] = useState<ScheduleItem | undefined>(undefined);
 
-  useEffect(() => {
-    const group = MOCK_WARD_SCHEDULES.find((g) => g.wardId === selectedWard.id);
-    const schedule = group?.schedules.find((s) => s.dateKey === TODAY_KEY);
-    setTodaySchedule(schedule);
+  const loadSchedule = React.useCallback(async () => {
+    try {
+      const overview = await waterScheduleService.getWardScheduleOverview(selectedWard.id);
+      setTodaySchedule(overview?.todaySchedule || overview?.selectedSchedule || undefined);
+    } catch {
+      setTodaySchedule(undefined);
+    }
   }, [selectedWard]);
+
+  useEffect(() => {
+    loadSchedule();
+
+    const unsubscribe = subscribeToWaterEvents(() => {
+      loadSchedule();
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [loadSchedule]);
 
   const handleSelectWard = (ward: Ward) => {
     setSelectedWard(ward);

@@ -114,163 +114,17 @@ export const mockServiceAnnouncement = {
   ward: "Sector 4",
 };
 
-export const mockTodaySchedules: WaterScheduleItem[] = [
-  {
-    id: "sch-01",
-    wardNumber: 4,
-    wardName: "Ward 4",
-    areaName: "Sector 12, Phase 2",
-    date: "Today",
-    dayOfWeek: "Tuesday",
-    startTime: "6:00 AM",
-    endTime: "7:00 AM",
-    duration: "1 Hour",
-    status: "Ongoing",
-    pressureLevel: "Normal",
-    isCitizenWard: true,
-  },
-  {
-    id: "sch-02",
-    wardNumber: 5,
-    wardName: "Ward 5",
-    areaName: "Sector 15, Vasant Vihar",
-    date: "Today",
-    dayOfWeek: "Tuesday",
-    startTime: "10:00 AM",
-    endTime: "11:00 AM",
-    duration: "1 Hour",
-    status: "Upcoming",
-    pressureLevel: "Normal",
-  },
-  {
-    id: "sch-03",
-    wardNumber: 6,
-    wardName: "Ward 6",
-    areaName: "Sector 4, Industrial Area",
-    date: "Today",
-    dayOfWeek: "Tuesday",
-    startTime: "2:00 PM",
-    endTime: "3:00 PM",
-    duration: "1 Hour",
-    status: "Delayed",
-    pressureLevel: "Low",
-  },
-  {
-    id: "sch-04",
-    wardNumber: 7,
-    wardName: "Ward 7",
-    areaName: "Sector 8, Civil Lines",
-    date: "Today",
-    dayOfWeek: "Tuesday",
-    startTime: "6:00 PM",
-    endTime: "7:00 PM",
-    duration: "1 Hour",
-    status: "Scheduled",
-    pressureLevel: "Normal",
-  },
-  {
-    id: "sch-05",
-    wardNumber: 1,
-    wardName: "Ward 1",
-    areaName: "Old City Market",
-    date: "Today",
-    dayOfWeek: "Tuesday",
-    startTime: "5:00 AM",
-    endTime: "6:00 AM",
-    duration: "1 Hour",
-    status: "Completed",
-    pressureLevel: "Normal",
-  },
-  {
-    id: "sch-06",
-    wardNumber: 2,
-    wardName: "Ward 2",
-    areaName: "Gandhi Nagar",
-    date: "Today",
-    dayOfWeek: "Tuesday",
-    startTime: "7:30 AM",
-    endTime: "8:30 AM",
-    duration: "1 Hour",
-    status: "Completed",
-    pressureLevel: "Normal",
-  },
-  {
-    id: "sch-07",
-    wardNumber: 8,
-    wardName: "Ward 8",
-    areaName: "Ram Nagar",
-    date: "Today",
-    dayOfWeek: "Tuesday",
-    startTime: "8:00 PM",
-    endTime: "9:00 PM",
-    duration: "1 Hour",
-    status: "Scheduled",
-    pressureLevel: "Normal",
-  },
-];
+export interface PlumberUser {
+  id: string;
+  fullname: string;
+  email: string;
+  employeeId?: string | null;
+  mobile_no?: string;
+}
 
-export const mockUpcomingSchedules: WaterScheduleItem[] = [
-  {
-    id: "sch-up-01",
-    wardNumber: 4,
-    wardName: "Ward 4",
-    areaName: "Sector 12, Phase 2",
-    date: "Tomorrow",
-    dayOfWeek: "Wednesday",
-    startTime: "6:00 AM",
-    endTime: "7:00 AM",
-    duration: "1 Hour",
-    status: "Scheduled",
-    isCitizenWard: true,
-  },
-  {
-    id: "sch-up-02",
-    wardNumber: 5,
-    wardName: "Ward 5",
-    areaName: "Sector 15, Vasant Vihar",
-    date: "Tomorrow",
-    dayOfWeek: "Wednesday",
-    startTime: "10:00 AM",
-    endTime: "11:00 AM",
-    duration: "1 Hour",
-    status: "Scheduled",
-  },
-  {
-    id: "sch-up-03",
-    wardNumber: 6,
-    wardName: "Ward 6",
-    areaName: "Sector 4, Industrial Area",
-    date: "Tomorrow",
-    dayOfWeek: "Wednesday",
-    startTime: "2:00 PM",
-    endTime: "3:00 PM",
-    duration: "1 Hour",
-    status: "Scheduled",
-  },
-  {
-    id: "sch-up-04",
-    wardNumber: 4,
-    wardName: "Ward 4",
-    areaName: "Sector 12, Phase 2",
-    date: "Thursday",
-    dayOfWeek: "Thursday",
-    startTime: "6:00 AM",
-    endTime: "7:00 AM",
-    duration: "1 Hour",
-    status: "Scheduled",
-    isCitizenWard: true,
-  },
-];
-
-export const mockWeeklySchedules = [
-  { day: "Monday", time: "6:00 AM - 7:00 AM", status: "Completed", date: "Oct 23" },
-  { day: "Tuesday", time: "6:00 AM - 7:00 AM", status: "Ongoing", date: "Oct 24" },
-  { day: "Wednesday", time: "6:00 AM - 7:00 AM", status: "Scheduled", date: "Oct 25" },
-  { day: "Thursday", time: "6:00 AM - 7:00 AM", status: "Scheduled", date: "Oct 26" },
-  { day: "Friday", time: "6:00 AM - 7:00 AM", status: "Scheduled", date: "Oct 27" },
-  { day: "Saturday", time: "6:00 AM - 7:00 AM", status: "Scheduled", date: "Oct 28" },
-  { day: "Sunday (Maint)", time: "8:00 AM - 9:00 AM", status: "Rescheduled", date: "Oct 29" },
-];
+export const mockTodaySchedules: WaterScheduleItem[] = [];
+export const mockUpcomingSchedules: WaterScheduleItem[] = [];
+export const mockWeeklySchedules: any[] = [];
 
 /** Convert backend schedule item to frontend screen model */
 function mapBackendToScreenItem(item: BackendScheduleItem): WaterScheduleItem {
@@ -312,7 +166,7 @@ export const waterScheduleService = {
       const res = await apiClient.get<{ success: boolean; data: any[] }>(API_ENDPOINTS.PUBLIC.WARDS);
       if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
         return res.data.data.map((w) => ({
-          id: String(w.number || w.wardNumber),
+          id: String(w.id ?? w.number ?? w.wardNumber),
           code: `W-${String(w.number || w.wardNumber).padStart(2, "0")}`,
           number: w.number || w.wardNumber,
           name: w.name,
@@ -328,7 +182,24 @@ export const waterScheduleService = {
   },
 
   /**
-   * Fetch all schedules with real API calling and fallback
+   * Fetch all active Plumbers for Engineer assignment dropdown
+   */
+  getPlumbers: async (): Promise<PlumberUser[]> => {
+    try {
+      const res = await apiClient.get<{ success: boolean; data: PlumberUser[] }>(
+        `${API_ENDPOINTS.WATER_SCHEDULES.BASE}/plumbers`
+      );
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        return res.data.data;
+      }
+    } catch (err) {
+      console.warn("Failed to fetch plumbers list:", err);
+    }
+    return [];
+  },
+
+  /**
+   * Fetch schedules for today with real API calling
    */
   getTodaySchedules: async (wardNumber?: number): Promise<WaterScheduleItem[]> => {
     try {
@@ -336,16 +207,16 @@ export const waterScheduleService = {
         ? `${API_ENDPOINTS.PUBLIC.SCHEDULES}?wardNumber=${wardNumber}`
         : API_ENDPOINTS.PUBLIC.SCHEDULES;
       const res = await apiClient.get<{ success: boolean; data: BackendScheduleItem[] }>(url);
-      if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
+      if (res.data?.success && Array.isArray(res.data.data)) {
         return res.data.data.map(mapBackendToScreenItem);
       }
     } catch {
-      // Fallback to local mock data on network error
+      // Return empty list on network or server error, no dummy data
     }
-    return Promise.resolve(mockTodaySchedules);
+    return [];
   },
 
-  getCitizenActiveSchedule: async (): Promise<WaterScheduleItem> => {
+  getCitizenActiveSchedule: async (): Promise<WaterScheduleItem | null> => {
     try {
       const res = await apiClient.get<{ success: boolean; data: BackendScheduleItem[] }>(
         API_ENDPOINTS.PUBLIC.SCHEDULES
@@ -356,7 +227,7 @@ export const waterScheduleService = {
     } catch {
       // Fallback
     }
-    return Promise.resolve(mockTodaySchedules[0]!);
+    return null;
   },
 
   getUpcomingSchedules: async (): Promise<WaterScheduleItem[]> => {
@@ -364,13 +235,13 @@ export const waterScheduleService = {
       const res = await apiClient.get<{ success: boolean; data: BackendScheduleItem[] }>(
         API_ENDPOINTS.PUBLIC.SCHEDULES
       );
-      if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
+      if (res.data?.success && Array.isArray(res.data.data)) {
         return res.data.data.map(mapBackendToScreenItem);
       }
     } catch {
       // Fallback
     }
-    return Promise.resolve(mockUpcomingSchedules);
+    return [];
   },
 
   getWeeklySchedules: async () => {
@@ -407,13 +278,15 @@ export const waterScheduleService = {
   },
 
   /**
-   * Engineer creates a new schedule
+   * Engineer creates a new schedule with assigned plumber and following dates
    */
   createSchedule: async (payload: {
     wardId: string;
     scheduledDate: string;
     startTime: string;
     endTime: string;
+    plumberId: string;
+    repeatDays?: number;
     remarks?: string;
   }): Promise<BackendScheduleItem> => {
     const res = await apiClient.post<{ success: boolean; data: BackendScheduleItem }>(

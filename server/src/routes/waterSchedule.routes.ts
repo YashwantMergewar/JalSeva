@@ -7,9 +7,13 @@ import {
   getWaterScheduleByIdController,
   rescheduleWaterScheduleController,
   cancelWaterScheduleController,
+  getPlumbersController,
 } from "../controller/waterSchedule.controller.js";
 
 const waterScheduleRouter = Router();
+
+// Plumbers list for Engineer dropdown assignment
+waterScheduleRouter.get("/plumbers", authenticate, getPlumbersController);
 
 // Public / Authenticated read operations
 waterScheduleRouter.get("/", listWaterSchedulesController);

@@ -37,30 +37,37 @@ import DateTimePicker, { type DateTimePickerChangeEvent } from "@expo/ui/communi
 import {
   waterScheduleService,
   BackendScheduleItem,
+  PlumberUser,
 } from "../../src/services/waterSchedule.service";
 import { getApiErrorMessage } from "../../src/api/client";
 import { Ward } from "../../src/data/mockWards";
+import { subscribeToWaterEvents } from "../../src/lib/socket";
 
 export default function WaterScheduleManagementScreen() {
   const router = useRouter();
 
-  // Wards and Schedules from API
+  // Wards, Plumbers and Schedules from API
   const [wards, setWards] = useState<Ward[]>([]);
+  const [plumbers, setPlumbers] = useState<PlumberUser[]>([]);
   const [schedules, setSchedules] = useState<BackendScheduleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Form State
+  const now = new Date();
+  const initialIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const initialDisplay = now.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
   const [selectedWard, setSelectedWard] = useState<Ward | null>(null);
-  const [scheduleDate, setScheduleDate] = useState("2026-10-24");
-  const [displayDate, setDisplayDate] = useState("Oct 24, 2026");
+  const [selectedPlumber, setSelectedPlumber] = useState<PlumberUser | null>(null);
+  const [scheduleDate, setScheduleDate] = useState(initialIso);
+  const [displayDate, setDisplayDate] = useState(initialDisplay);
   const [startTime, setStartTime] = useState("06:00 AM");
   const [endTime, setEndTime] = useState("07:30 AM");
 
   // Underlying Date objects that drive the native DateTimePicker components.
-  // Always kept in sync with the string states above for accurate rendering.
-  const [datePickerValue, setDatePickerValue] = useState<Date>(() => new Date(2026, 9, 24)); // Oct 24 2026
+  const [datePickerValue, setDatePickerValue] = useState<Date>(() => new Date());
   const [startTimePickerValue, setStartTimePickerValue] = useState<Date>(() => {
     const d = new Date(); d.setHours(6, 0, 0, 0); return d;
   });
@@ -75,6 +82,7 @@ export default function WaterScheduleManagementScreen() {
   const [showStartTimePicker, setShowStartTimePicker] = useState(false);
   const [showEndTimePicker, setShowEndTimePicker] = useState(false);
   const [showWardPicker, setShowWardPicker] = useState(false);
+  const [showPlumberPicker, setShowPlumberPicker] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showFilterModal, setShowFilterModal] = useState(false);
   const [filterType, setFilterType] = useState<"All" | "SCHEDULED" | "ONGOING" | "COMPLETED" | "CANCELLED">("All");
@@ -86,9 +94,10 @@ export default function WaterScheduleManagementScreen() {
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const [fetchedWards, fetchedSchedules] = await Promise.all([
+      const [fetchedWards, fetchedSchedules, fetchedPlumbers] = await Promise.all([
         waterScheduleService.getWards(),
         waterScheduleService.fetchSchedules(),
+        waterScheduleService.getPlumbers(),
       ]);
 
       setWards(fetchedWards);
@@ -96,16 +105,30 @@ export default function WaterScheduleManagementScreen() {
         setSelectedWard(fetchedWards[4] || fetchedWards[0] || null); // Default to Ward 5
       }
       setSchedules(fetchedSchedules);
+      setPlumbers(fetchedPlumbers);
+      if (fetchedPlumbers.length > 0 && !selectedPlumber) {
+        setSelectedPlumber(fetchedPlumbers[0] || null);
+      }
     } catch (err) {
       console.error("Failed to load schedule data:", err);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedWard]);
+  }, [selectedWard, selectedPlumber]);
 
   useEffect(() => {
     loadData();
+
+    // Instant real-time updates via Socket.IO
+    const unsubscribe = subscribeToWaterEvents((event) => {
+      console.log(`[Socket.io schedules.tsx] Real-time event received: ${event}`);
+      loadData();
+    });
+
+    return () => {
+      unsubscribe();
+    };
   }, [loadData]);
 
   const onRefresh = useCallback(() => {
@@ -119,6 +142,10 @@ export default function WaterScheduleManagementScreen() {
       Alert.alert("Missing Ward", "Please select a municipal ward.");
       return;
     }
+    if (!selectedPlumber) {
+      Alert.alert("Missing Assigned Plumber", "Please select an assigned field plumber for this ward.");
+      return;
+    }
     if (!startTime || !endTime) {
       Alert.alert("Missing Timings", "Please select start and end times.");
       return;
@@ -130,7 +157,7 @@ export default function WaterScheduleManagementScreen() {
       return;
     }
 
-    // Creating new schedule
+    // Creating new schedule for following dates
     try {
       setSubmitting(true);
       await waterScheduleService.createSchedule({
@@ -138,10 +165,15 @@ export default function WaterScheduleManagementScreen() {
         scheduledDate: scheduleDate,
         startTime,
         endTime,
+        plumberId: selectedPlumber.id,
+        repeatDays: 7,
         remarks: remarks.trim() || undefined,
       });
 
-      Alert.alert("Schedule Created", `Water supply schedule successfully created for ${selectedWard.name}.`);
+      Alert.alert(
+        "Schedule Published",
+        `Water supply schedule successfully created for ${selectedWard.name} across following dates with assigned plumber ${selectedPlumber.fullname}.`
+      );
       setRemarks("");
       loadData();
     } catch (err) {
@@ -372,6 +404,26 @@ export default function WaterScheduleManagementScreen() {
             </Pressable>
           </View>
 
+          {/* Assigned Field Plumber Selector */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Assigned Field Plumber (Ward Plumber)</Text>
+            <Pressable
+              style={styles.selectBox}
+              onPress={() => setShowPlumberPicker(true)}
+              accessibilityRole="button"
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                <Wrench size={16} color="#0040a1" />
+                <Text style={styles.selectBoxText} numberOfLines={1}>
+                  {selectedPlumber
+                    ? `${selectedPlumber.fullname} ${selectedPlumber.mobile_no ? `(${selectedPlumber.mobile_no})` : ""}`
+                    : "Select Assigned Plumber..."}
+                </Text>
+              </View>
+              <ChevronDown size={18} color="#64748b" strokeWidth={2} />
+            </Pressable>
+          </View>
+
           {/* Schedule Date (Calendar Component) */}
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Schedule Date</Text>
@@ -550,6 +602,16 @@ export default function WaterScheduleManagementScreen() {
                           </Text>
                         </View>
 
+                        {/* Assigned Plumber */}
+                        {item.dispatch.plumber && (
+                          <View style={styles.dispatchStatusRow}>
+                            <Text style={styles.dispatchStatusLabel}>Assigned Plumber:</Text>
+                            <Text style={[styles.dispatchStatusValue, { color: "#0040a1", fontWeight: "700" }]}>
+                              {item.dispatch.plumber.fullname}
+                            </Text>
+                          </View>
+                        )}
+
                         {item.rescheduleReason && (
                           <Text style={styles.reasonSnippet} numberOfLines={2}>
                             Notice: {item.rescheduleReason}
@@ -684,6 +746,50 @@ export default function WaterScheduleManagementScreen() {
                 </Pressable>
               ))}
             </ScrollView>
+          </View>
+        </Pressable>
+      </Modal>
+
+      {/* Plumber Selector Modal */}
+      <Modal visible={showPlumberPicker} transparent animationType="fade">
+        <Pressable style={styles.modalOverlay} onPress={() => setShowPlumberPicker(false)}>
+          <View style={styles.pickerModal}>
+            <Text style={styles.pickerTitle}>Assign Plumber to Ward</Text>
+            {plumbers.length === 0 ? (
+              <View style={{ padding: 20, alignItems: "center" }}>
+                <Text style={{ fontSize: 13, color: "#64748b", textAlign: "center" }}>
+                  No active plumbers found in system.
+                </Text>
+              </View>
+            ) : (
+              <ScrollView style={{ maxHeight: 380 }}>
+                {plumbers.map((p) => (
+                  <Pressable
+                    key={p.id}
+                    style={styles.pickerOption}
+                    onPress={() => {
+                      setSelectedPlumber(p);
+                      setShowPlumberPicker(false);
+                    }}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.pickerOptionText,
+                          selectedPlumber?.id === p.id && styles.pickerOptionTextActive,
+                        ]}
+                      >
+                        {p.fullname}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                        {p.email} {p.mobile_no ? `• ${p.mobile_no}` : ""}
+                      </Text>
+                    </View>
+                    {selectedPlumber?.id === p.id && <Check size={16} color="#0040a1" strokeWidth={2.5} />}
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
           </View>
         </Pressable>
       </Modal>
