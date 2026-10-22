@@ -6,7 +6,7 @@ import {
   ScrollView,
   Pressable,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Globe } from "lucide-react-native";
 
@@ -24,6 +24,7 @@ import { subscribeToWaterEvents } from "../lib/socket";
 
 export default function GuestWaterScheduleScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   const [selectedWard, setSelectedWard] = useState<Ward>(MUNICIPAL_WARDS[0]!);
   const [todaySchedule, setTodaySchedule] = useState<ScheduleItem | undefined>(undefined);
@@ -70,7 +71,10 @@ export default function GuestWaterScheduleScreen() {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, 16) + 80 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {/* ── Network Status Strip ── */}

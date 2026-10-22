@@ -11,26 +11,25 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Droplets,
   Calendar,
   Clock,
-  Megaphone,
   CheckCircle2,
   AlertTriangle,
   ClipboardList,
   Filter,
   Map,
   Wrench,
-  History,
   ChevronDown,
   Bell,
   X,
   Check,
-  RotateCcw,
   Ban,
   Activity,
+  Plus,
+  Trash2,
 } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import DateTimePicker, { type DateTimePickerChangeEvent } from "@expo/ui/community/datetime-picker";
@@ -38,84 +37,184 @@ import {
   waterScheduleService,
   BackendScheduleItem,
   PlumberUser,
+  CalendarOverviewDay,
+  SupplyWindowPayload,
 } from "../../src/services/waterSchedule.service";
 import { getApiErrorMessage } from "../../src/api/client";
 import { Ward } from "../../src/data/mockWards";
 import { subscribeToWaterEvents } from "../../src/lib/socket";
 
+interface FormWindow {
+  id: string;
+  startTime: string;
+  endTime: string;
+  startTimeValue: Date;
+  endTimeValue: Date;
+  plumberId?: string;
+  remarks?: string;
+}
+
+const WEEKDAYS = [
+  { day: 0, label: "Sun" },
+  { day: 1, label: "Mon" },
+  { day: 2, label: "Tue" },
+  { day: 3, label: "Wed" },
+  { day: 4, label: "Thu" },
+  { day: 5, label: "Fri" },
+  { day: 6, label: "Sat" },
+];
+
 export default function WaterScheduleManagementScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   // Wards, Plumbers and Schedules from API
   const [wards, setWards] = useState<Ward[]>([]);
   const [plumbers, setPlumbers] = useState<PlumberUser[]>([]);
   const [schedules, setSchedules] = useState<BackendScheduleItem[]>([]);
+  const [calendarDays, setCalendarDays] = useState<CalendarOverviewDay[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Form State
+  // Selected date for viewing schedules (defaults to today)
   const now = new Date();
-  const initialIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const initialDisplay = now.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const [selectedDate, setSelectedDate] = useState<string>(todayIso);
+  const [filterWardId, setFilterWardId] = useState<string>("");
 
+  // Form State
   const [selectedWard, setSelectedWard] = useState<Ward | null>(null);
   const [selectedPlumber, setSelectedPlumber] = useState<PlumberUser | null>(null);
-  const [scheduleDate, setScheduleDate] = useState(initialIso);
-  const [displayDate, setDisplayDate] = useState(initialDisplay);
-  const [startTime, setStartTime] = useState("06:00 AM");
-  const [endTime, setEndTime] = useState("07:30 AM");
+  const [formStartDate, setFormStartDate] = useState(todayIso);
+  const [formDisplayStartDate, setFormDisplayStartDate] = useState(
+    now.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+  );
+  const [formEndDate, setFormEndDate] = useState<string>("");
+  const [formDisplayEndDate, setFormDisplayEndDate] = useState<string>("");
+  const [selectedWeekdays, setSelectedWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
 
-  // Underlying Date objects that drive the native DateTimePicker components.
-  const [datePickerValue, setDatePickerValue] = useState<Date>(() => new Date());
-  const [startTimePickerValue, setStartTimePickerValue] = useState<Date>(() => {
-    const d = new Date(); d.setHours(6, 0, 0, 0); return d;
-  });
-  const [endTimePickerValue, setEndTimePickerValue] = useState<Date>(() => {
-    const d = new Date(); d.setHours(7, 30, 0, 0); return d;
-  });
-  const [remarks, setRemarks] = useState("");
+  // Multiple daily supply time windows (supports 1, 2, 3 or more windows)
+  const createDefaultWindow = (startH: number, startM: number, endH: number, endM: number): FormWindow => {
+    const s = new Date();
+    s.setHours(startH, startM, 0, 0);
+    const e = new Date();
+    e.setHours(endH, endM, 0, 0);
+    return {
+      id: Math.random().toString(36).substring(2, 9),
+      startTime: toTime12h(s),
+      endTime: toTime12h(e),
+      startTimeValue: s,
+      endTimeValue: e,
+      remarks: "",
+    };
+  };
+
+  const [windows, setWindows] = useState<FormWindow[]>([
+    createDefaultWindow(6, 0, 7, 30),
+  ]);
+
+  const [generalRemarks, setGeneralRemarks] = useState("");
   const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
 
-  // Pickers & Modals
-  const [showDatePicker, setShowDatePicker] = useState(false);
-  const [showStartTimePicker, setShowStartTimePicker] = useState(false);
-  const [showEndTimePicker, setShowEndTimePicker] = useState(false);
+  // Picker States
+  const [showStartDatePicker, setShowStartDatePicker] = useState(false);
+  const [showEndDatePicker, setShowEndDatePicker] = useState(false);
+  const [activeWindowPicker, setActiveWindowPicker] = useState<{
+    windowId: string;
+    type: "start" | "end";
+  } | null>(null);
+
   const [showWardPicker, setShowWardPicker] = useState(false);
   const [showPlumberPicker, setShowPlumberPicker] = useState(false);
-  const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showFilterModal, setShowFilterModal] = useState(false);
-  const [filterType, setFilterType] = useState<"All" | "SCHEDULED" | "ONGOING" | "COMPLETED" | "CANCELLED">("All");
+  const [filterStatus, setFilterStatus] = useState<"All" | "SCHEDULED" | "ONGOING" | "COMPLETED" | "CANCELLED">("All");
 
-  // Reschedule Reason Modal
+  // Reschedule Modal State
   const [showRescheduleModal, setShowRescheduleModal] = useState(false);
   const [rescheduleReason, setRescheduleReason] = useState("");
+  const [rescheduleItem, setRescheduleItem] = useState<BackendScheduleItem | null>(null);
+  const [rescheduleStartTime, setRescheduleStartTime] = useState("06:00 AM");
+  const [rescheduleEndTime, setRescheduleEndTime] = useState("07:30 AM");
+  const [rescheduleStartTimePicker, setRescheduleStartTimePicker] = useState(false);
+  const [rescheduleEndTimePicker, setRescheduleEndTimePicker] = useState(false);
+
+  // Reassign Plumber Modal State
+  const [showReassignModal, setShowReassignModal] = useState(false);
+  const [reassignItem, setReassignItem] = useState<BackendScheduleItem | null>(null);
+  const [targetReassignPlumber, setTargetReassignPlumber] = useState<PlumberUser | null>(null);
+  const [reassignSubmitting, setReassignSubmitting] = useState(false);
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+
+  function toIsoDate(d: Date): string {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function toDisplayDate(d: Date): string {
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  function toTime12h(d: Date): string {
+    return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+  }
+
+  function parseTime12h(timeStr: string): Date {
+    const isPM = timeStr.toUpperCase().includes("PM");
+    const clean = timeStr.replace(/AM|PM/gi, "").trim();
+    const [hStr, mStr] = clean.split(":");
+    let h = parseInt(hStr ?? "6", 10);
+    const min = parseInt(mStr ?? "0", 10);
+    if (isPM && h !== 12) h += 12;
+    if (!isPM && h === 12) h = 0;
+    const d = new Date();
+    d.setHours(h, min, 0, 0);
+    return d;
+  }
+
+  function parseTimeToMinutes(timeStr: string): number {
+    const d = parseTime12h(timeStr);
+    return d.getHours() * 60 + d.getMinutes();
+  }
+
+  // ── Load Data ─────────────────────────────────────────────────────────────
 
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const [fetchedWards, fetchedSchedules, fetchedPlumbers] = await Promise.all([
+      const [fetchedWards, fetchedPlumbers, fetchedOverview, fetchedSchedules] = await Promise.all([
         waterScheduleService.getWards(),
-        waterScheduleService.fetchSchedules(),
         waterScheduleService.getPlumbers(),
+        waterScheduleService.getCalendarOverview({
+          wardId: filterWardId || undefined,
+        }),
+        waterScheduleService.fetchSchedules({
+          date: selectedDate,
+          wardId: filterWardId || undefined,
+          status: filterStatus === "All" ? undefined : filterStatus,
+        }),
       ]);
 
       setWards(fetchedWards);
       if (fetchedWards.length > 0 && !selectedWard) {
-        setSelectedWard(fetchedWards[4] || fetchedWards[0] || null); // Default to Ward 5
+        setSelectedWard(fetchedWards[4] || fetchedWards[0] || null);
       }
-      setSchedules(fetchedSchedules);
       setPlumbers(fetchedPlumbers);
       if (fetchedPlumbers.length > 0 && !selectedPlumber) {
         setSelectedPlumber(fetchedPlumbers[0] || null);
       }
+      setCalendarDays(fetchedOverview);
+      setSchedules(fetchedSchedules);
     } catch (err) {
       console.error("Failed to load schedule data:", err);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedWard, selectedPlumber]);
+  }, [selectedDate, filterWardId, filterStatus, selectedWard, selectedPlumber]);
 
   useEffect(() => {
     loadData();
@@ -136,45 +235,129 @@ export default function WaterScheduleManagementScreen() {
     loadData();
   }, [loadData]);
 
-  // Handle Form Submission (Create or Reschedule)
+  // ── Multi-Window Form Operations ──────────────────────────────────────────
+
+  const handleAddWindow = () => {
+    // Add additional window staggered from previous
+    const lastWin = windows[windows.length - 1];
+    let nextStartH = 12;
+    let nextEndH = 13;
+    if (lastWin) {
+      const lastEndH = lastWin.endTimeValue.getHours();
+      nextStartH = (lastEndH + 2) % 24;
+      nextEndH = (nextStartH + 1) % 24;
+    }
+    setWindows((prev) => [...prev, createDefaultWindow(nextStartH, 0, nextEndH, 30)]);
+  };
+
+  const handleRemoveWindow = (id: string) => {
+    if (windows.length <= 1) {
+      Alert.alert("Required", "At least one daily water supply window is required.");
+      return;
+    }
+    setWindows((prev) => prev.filter((w) => w.id !== id));
+  };
+
+  const handleToggleWeekday = (day: number) => {
+    setSelectedWeekdays((prev) => {
+      if (prev.includes(day)) {
+        if (prev.length <= 1) {
+          Alert.alert("Validation", "At least one day of the week must be selected.");
+          return prev;
+        }
+        return prev.filter((d) => d !== day);
+      } else {
+        return [...prev, day].sort();
+      }
+    });
+  };
+
+  // ── Form Reset Function ───────────────────────────────────────────────────
+
+  const resetForm = () => {
+    const curNow = new Date();
+    setFormStartDate(toIsoDate(curNow));
+    setFormDisplayStartDate(toDisplayDate(curNow));
+    setFormEndDate("");
+    setFormDisplayEndDate("");
+    setSelectedWeekdays([0, 1, 2, 3, 4, 5, 6]);
+    setWindows([createDefaultWindow(6, 0, 7, 30)]);
+    setGeneralRemarks("");
+    setEditingScheduleId(null);
+  };
+
+  // ── Handle Save Schedule ──────────────────────────────────────────────────
+
   const handleSaveSchedule = async () => {
     if (!selectedWard) {
       Alert.alert("Missing Ward", "Please select a municipal ward.");
       return;
     }
     if (!selectedPlumber) {
-      Alert.alert("Missing Assigned Plumber", "Please select an assigned field plumber for this ward.");
-      return;
-    }
-    if (!startTime || !endTime) {
-      Alert.alert("Missing Timings", "Please select start and end times.");
+      Alert.alert("Missing Assigned Plumber", "Please select an assigned field plumber.");
       return;
     }
 
-    if (editingScheduleId) {
-      // Opening reschedule modal to prompt for mandatory reason
-      setShowRescheduleModal(true);
-      return;
+    // Validate each window: end > start
+    for (let i = 0; i < windows.length; i++) {
+      const w = windows[i]!;
+      const startMins = parseTimeToMinutes(w.startTime);
+      const endMins = parseTimeToMinutes(w.endTime);
+      if (endMins <= startMins) {
+        Alert.alert(
+          "Invalid Timing",
+          `Window ${i + 1} (${w.startTime} - ${w.endTime}): End time must be later than start time.`
+        );
+        return;
+      }
     }
 
-    // Creating new schedule for following dates
+    // Validate no overlapping windows
+    for (let i = 0; i < windows.length; i++) {
+      const w1 = windows[i]!;
+      const start1 = parseTimeToMinutes(w1.startTime);
+      const end1 = parseTimeToMinutes(w1.endTime);
+      for (let j = i + 1; j < windows.length; j++) {
+        const w2 = windows[j]!;
+        const start2 = parseTimeToMinutes(w2.startTime);
+        const end2 = parseTimeToMinutes(w2.endTime);
+        if (start1 < end2 && start2 < end1) {
+          Alert.alert(
+            "Overlapping Windows",
+            `Window ${i + 1} (${w1.startTime} - ${w1.endTime}) overlaps with Window ${j + 1} (${w2.startTime} - ${w2.endTime}).`
+          );
+          return;
+        }
+      }
+    }
+
+    // Submit payload
     try {
       setSubmitting(true);
+      const payloadWindows: SupplyWindowPayload[] = windows.map((w) => ({
+        startTime: w.startTime,
+        endTime: w.endTime,
+        plumberId: w.plumberId || selectedPlumber.id,
+        remarks: w.remarks || undefined,
+      }));
+
       await waterScheduleService.createSchedule({
         wardId: selectedWard.id,
-        scheduledDate: scheduleDate,
-        startTime,
-        endTime,
-        plumberId: selectedPlumber.id,
-        repeatDays: 7,
-        remarks: remarks.trim() || undefined,
+        startDate: formStartDate,
+        endDate: formEndDate || undefined,
+        daysOfWeek: selectedWeekdays,
+        windows: payloadWindows,
+        defaultPlumberId: selectedPlumber.id,
+        remarks: generalRemarks.trim() || undefined,
       });
 
       Alert.alert(
-        "Schedule Published",
-        `Water supply schedule successfully created for ${selectedWard.name} across following dates with assigned plumber ${selectedPlumber.fullname}.`
+        "Schedule Configured & Published",
+        `Water supply pattern (${windows.length} daily window${windows.length > 1 ? "s" : ""}) published for ${selectedWard.name}.`
       );
-      setRemarks("");
+
+      // Requirement: Reset all form fields, clear extra windows, and refresh
+      resetForm();
       loadData();
     } catch (err) {
       const msg = getApiErrorMessage(err, "Failed to create schedule.");
@@ -184,27 +367,46 @@ export default function WaterScheduleManagementScreen() {
     }
   };
 
-  // Confirm Reschedule
+  // ── Handle Reschedule Modal Confirmation ──────────────────────────────────
+
+  const handleOpenReschedule = (item: BackendScheduleItem) => {
+    setRescheduleItem(item);
+    setRescheduleStartTime(item.startTime);
+    setRescheduleEndTime(item.endTime);
+    setRescheduleReason("");
+    setShowRescheduleModal(true);
+  };
+
   const handleConfirmReschedule = async () => {
-    if (!editingScheduleId) return;
+    if (!rescheduleItem) return;
     if (!rescheduleReason.trim()) {
-      Alert.alert("Reason Required", "Please provide a valid rescheduling reason.");
+      Alert.alert("Reason Required", "Please provide an operational rescheduling reason.");
+      return;
+    }
+
+    const startMins = parseTimeToMinutes(rescheduleStartTime);
+    const endMins = parseTimeToMinutes(rescheduleEndTime);
+    if (endMins <= startMins) {
+      Alert.alert("Invalid Timing", "Revised end time must be later than start time.");
       return;
     }
 
     try {
       setSubmitting(true);
-      await waterScheduleService.rescheduleSchedule(editingScheduleId, {
-        newStartTime: startTime,
-        newEndTime: endTime,
+      await waterScheduleService.rescheduleSchedule(rescheduleItem.id, {
+        newStartTime: rescheduleStartTime,
+        newEndTime: rescheduleEndTime,
         reason: rescheduleReason.trim(),
-        newDate: scheduleDate,
+        newDate: rescheduleItem.scheduledDate,
       });
 
-      Alert.alert("Schedule Rescheduled", `Revised timings published for ${selectedWard?.name || "ward"}.`);
+      Alert.alert(
+        "Date Rescheduled",
+        `Revised timings (${rescheduleStartTime} - ${rescheduleEndTime}) published for ${rescheduleItem.wardName} on ${rescheduleItem.scheduledDate}.`
+      );
       setShowRescheduleModal(false);
+      setRescheduleItem(null);
       setRescheduleReason("");
-      setEditingScheduleId(null);
       loadData();
     } catch (err) {
       const msg = getApiErrorMessage(err, "Failed to reschedule.");
@@ -214,23 +416,24 @@ export default function WaterScheduleManagementScreen() {
     }
   };
 
-  // Handle Cancel Schedule
+  // ── Handle Cancel Schedule ────────────────────────────────────────────────
+
   const handleCancelSchedule = (item: BackendScheduleItem) => {
     Alert.alert(
-      "Cancel Water Supply Schedule",
-      `Are you sure you want to cancel the schedule for ${item.wardName} (${item.startTime} - ${item.endTime})?`,
+      "Cancel Water Supply Window",
+      `Are you sure you want to cancel the supply window for ${item.wardName} (${item.startTime} - ${item.endTime}) on ${item.scheduledDate}?`,
       [
         { text: "No, Keep Schedule", style: "cancel" },
         {
-          text: "Yes, Cancel Schedule",
+          text: "Yes, Cancel Window",
           style: "destructive",
           onPress: async () => {
             try {
               setSubmitting(true);
               await waterScheduleService.cancelSchedule(item.id, {
-                reason: "Cancelled by Municipal Engineer",
+                reason: "Cancelled by Municipal Engineer due to field conditions",
               });
-              Alert.alert("Schedule Cancelled", `The schedule for ${item.wardName} has been cancelled.`);
+              Alert.alert("Schedule Cancelled", `The supply window for ${item.wardName} has been cancelled.`);
               loadData();
             } catch (err) {
               const msg = getApiErrorMessage(err, "Failed to cancel schedule.");
@@ -244,101 +447,76 @@ export default function WaterScheduleManagementScreen() {
     );
   };
 
-  // ─── Date / Time formatting helpers ────────────────────────────────────────
-
-  /** Formats a Date to "YYYY-MM-DD" (local time, no UTC drift). */
-  const toIsoDate = (d: Date): string => {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
+  const handleOpenReassign = (item: BackendScheduleItem) => {
+    setReassignItem(item);
+    const currentPlumberId = item.dispatch.plumber?.id;
+    const current = plumbers.find((p) => p.id === currentPlumberId) ?? null;
+    setTargetReassignPlumber(current);
+    setShowReassignModal(true);
   };
 
-  /** Formats a Date to "MMM DD, YYYY" display label (local time). */
-  const toDisplayDate = (d: Date): string => {
-    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  };
-
-  /** Formats a Date to "hh:mm AM/PM" 12-hour string (local time). */
-  const toTime12h = (d: Date): string => {
-    return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
-  };
-
-  /** Parses a "hh:mm AM/PM" string into a Date whose time fields match. */
-  const parseTime12h = (timeStr: string): Date => {
-    const isPM = timeStr.toUpperCase().includes("PM");
-    const clean = timeStr.replace(/AM|PM/gi, "").trim();
-    const [hStr, mStr] = clean.split(":");
-    let h = parseInt(hStr ?? "6", 10);
-    const min = parseInt(mStr ?? "0", 10);
-    if (isPM && h !== 12) h += 12;
-    if (!isPM && h === 12) h = 0;
-    const d = new Date();
-    d.setHours(h, min, 0, 0);
-    return d;
-  };
-
-  /** Parses a "YYYY-MM-DD" string into a local-midnight Date. */
-  const parseIsoDate = (iso: string): Date => {
-    const [y, m, day] = iso.split("-").map(Number);
-    return new Date(y ?? 2026, (m ?? 10) - 1, day ?? 1);
-  };
-
-  // ─── Picker change handlers ─────────────────────────────────────────────────
-
-  const handleDateChange = (_event: DateTimePickerChangeEvent, selected: Date) => {
-    setDatePickerValue(selected);
-    setScheduleDate(toIsoDate(selected));
-    setDisplayDate(toDisplayDate(selected));
-    setShowDatePicker(false);
-  };
-
-  const handleStartTimeChange = (_event: DateTimePickerChangeEvent, selected: Date) => {
-    setStartTimePickerValue(selected);
-    setStartTime(toTime12h(selected));
-    setShowStartTimePicker(false);
-  };
-
-  const handleEndTimeChange = (_event: DateTimePickerChangeEvent, selected: Date) => {
-    // Validate: end time must be after start time
-    if (selected.getTime() <= startTimePickerValue.getTime()) {
-      Alert.alert("Invalid End Time", "End time must be later than the start time.");
-      setShowEndTimePicker(false);
+  const handleConfirmReassign = async () => {
+    if (!reassignItem || !targetReassignPlumber) {
+      Alert.alert("Plumber Required", "Please select a plumber from the list to assign to this window.");
       return;
     }
-    setEndTimePickerValue(selected);
-    setEndTime(toTime12h(selected));
-    setShowEndTimePicker(false);
+    setReassignSubmitting(true);
+    try {
+      const targetId = reassignItem.ruleId || reassignItem.id;
+      await waterScheduleService.reassignRulePlumber(targetId, targetReassignPlumber.id);
+      Alert.alert(
+        "Plumber Reassigned",
+        `Assigned plumber successfully changed to ${targetReassignPlumber.fullname}. The schedule will now reflect on their dashboard.`
+      );
+      setShowReassignModal(false);
+      setReassignItem(null);
+      setTargetReassignPlumber(null);
+      void loadData();
+    } catch (err) {
+      Alert.alert("Unable to reassign plumber", getApiErrorMessage(err));
+    } finally {
+      setReassignSubmitting(false);
+    }
   };
 
-  // ─── Edit / Reschedule load ─────────────────────────────────────────────────
+  // ── Date & Time Picker Handlers ───────────────────────────────────────────
 
-  const handleEditSchedule = (item: BackendScheduleItem) => {
-    setEditingScheduleId(item.id);
-    const wardMatch = wards.find((w) => w.id === item.wardId || w.number === item.wardNumber);
-    if (wardMatch) setSelectedWard(wardMatch);
-
-    // Sync string state
-    setScheduleDate(item.scheduledDate);
-    setDisplayDate(toDisplayDate(parseIsoDate(item.scheduledDate)));
-    setStartTime(item.startTime);
-    setEndTime(item.endTime);
-
-    // Sync underlying Date objects
-    setDatePickerValue(parseIsoDate(item.scheduledDate));
-    setStartTimePickerValue(parseTime12h(item.startTime));
-    setEndTimePickerValue(parseTime12h(item.endTime));
-
-    Alert.alert("Loaded for Rescheduling", `Details for ${item.wardName} loaded into Schedule Editor.`);
+  const handleStartDateChange = (_event: DateTimePickerChangeEvent, selected: Date) => {
+    setFormStartDate(toIsoDate(selected));
+    setFormDisplayStartDate(toDisplayDate(selected));
+    setShowStartDatePicker(false);
   };
 
-  const activeCount = schedules.filter((s) => s.status === "ONGOING" || s.status === "SCHEDULED").length;
-  const disruptionCount = schedules.filter((s) => s.status === "CANCELLED" || s.isRescheduled).length;
+  const handleEndDateChange = (_event: DateTimePickerChangeEvent, selected: Date) => {
+    setFormEndDate(toIsoDate(selected));
+    setFormDisplayEndDate(toDisplayDate(selected));
+    setShowEndDatePicker(false);
+  };
 
-  const filteredSchedules = schedules.filter((s) => {
-    if (filterType === "All") return true;
-    return s.status === filterType;
-  });
+  const handleWindowTimeChange = (_event: DateTimePickerChangeEvent, selected: Date) => {
+    if (!activeWindowPicker) return;
+    const { windowId, type } = activeWindowPicker;
+
+    setWindows((prev) =>
+      prev.map((w) => {
+        if (w.id !== windowId) return w;
+        if (type === "start") {
+          return {
+            ...w,
+            startTime: toTime12h(selected),
+            startTimeValue: selected,
+          };
+        } else {
+          return {
+            ...w,
+            endTime: toTime12h(selected),
+            endTimeValue: selected,
+          };
+        }
+      })
+    );
+    setActiveWindowPicker(null);
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
@@ -355,41 +533,31 @@ export default function WaterScheduleManagementScreen() {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom + 80, 100) },
+        ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
-        {/* Page Title & Subtitle */}
+        {/* Title */}
         <View style={styles.headerSection}>
           <Text style={styles.pageTitle}>Water Schedule Management</Text>
           <Text style={styles.pageSubtitle}>
-            Engineer Control Desk. Manage distribution timings for 15 municipal wards.
-            Schedule windows, reschedule with reason, and track plumber dispatch reports.
+            Configure reusable ward water supply timings, manage multi-window release schedules,
+            and apply date-specific exceptions without creating cluttered daily duplicates.
           </Text>
         </View>
 
-        {/* Schedule Editor Card */}
+        {/* ── 1. Schedule Creator Card ── */}
         <View style={styles.editorCard}>
           <View style={styles.cardHeaderRow}>
             <Droplets size={20} color="#0040a1" strokeWidth={2.2} />
-            <Text style={styles.cardHeaderTitle}>
-              {editingScheduleId ? "Reschedule Supply Window" : "Create Supply Schedule"}
-            </Text>
-            {editingScheduleId && (
-              <Pressable
-                style={styles.cancelEditBtn}
-                onPress={() => {
-                  setEditingScheduleId(null);
-                  setRemarks("");
-                }}
-              >
-                <Text style={styles.cancelEditText}>Cancel Edit</Text>
-              </Pressable>
-            )}
+            <Text style={styles.cardHeaderTitle}>Configure Ward Supply Timings</Text>
           </View>
 
-          {/* Municipal Ward Selector */}
+          {/* Ward Selector */}
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Municipal Ward (1 of 15)</Text>
             <Pressable
@@ -404,9 +572,9 @@ export default function WaterScheduleManagementScreen() {
             </Pressable>
           </View>
 
-          {/* Assigned Field Plumber Selector */}
+          {/* Assigned Plumber Selector */}
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Assigned Field Plumber (Ward Plumber)</Text>
+            <Text style={styles.inputLabel}>Default Assigned Plumber</Text>
             <Pressable
               style={styles.selectBox}
               onPress={() => setShowPlumberPicker(true)}
@@ -424,59 +592,126 @@ export default function WaterScheduleManagementScreen() {
             </Pressable>
           </View>
 
-          {/* Schedule Date (Calendar Component) */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Schedule Date</Text>
-            <Pressable
-              style={styles.iconInputWrap}
-              onPress={() => setShowDatePicker(true)}
-              accessibilityRole="button"
-            >
-              <Text style={styles.iconInputText}>{displayDate}</Text>
-              <Calendar size={18} color="#0040a1" strokeWidth={2} />
-            </Pressable>
-          </View>
-
-          {/* Start Time & End Time (Clock / Time Picker Components) */}
+          {/* Recurrence Period (Start Date & Optional End Date) */}
           <View style={styles.timeRow}>
             <View style={[styles.inputGroup, { flex: 1 }]}>
-              <Text style={styles.inputLabel}>Start Time</Text>
+              <Text style={styles.inputLabel}>Effective Start Date</Text>
               <Pressable
                 style={styles.iconInputWrap}
-                onPress={() => setShowStartTimePicker(true)}
-                accessibilityRole="button"
+                onPress={() => setShowStartDatePicker(true)}
               >
-                <Text style={styles.iconInputText}>{startTime}</Text>
-                <Clock size={16} color="#0040a1" strokeWidth={2} />
+                <Text style={styles.iconInputText}>{formDisplayStartDate}</Text>
+                <Calendar size={16} color="#0040a1" />
               </Pressable>
             </View>
 
             <View style={[styles.inputGroup, { flex: 1 }]}>
-              <Text style={styles.inputLabel}>End Time</Text>
+              <Text style={styles.inputLabel}>End Date (Optional)</Text>
               <Pressable
                 style={styles.iconInputWrap}
-                onPress={() => setShowEndTimePicker(true)}
-                accessibilityRole="button"
+                onPress={() => setShowEndDatePicker(true)}
               >
-                <Text style={styles.iconInputText}>{endTime}</Text>
-                <Clock size={16} color="#0040a1" strokeWidth={2} />
+                <Text style={styles.iconInputText}>
+                  {formDisplayEndDate || "Ongoing"}
+                </Text>
+                <Calendar size={16} color="#64748b" />
               </Pressable>
             </View>
           </View>
 
-          {/* Optional Remarks */}
+          {/* Weekday Selector */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Applicable Weekdays</Text>
+            <View style={styles.weekdayRow}>
+              {WEEKDAYS.map((w) => {
+                const isSelected = selectedWeekdays.includes(w.day);
+                return (
+                  <Pressable
+                    key={w.day}
+                    style={[styles.weekdayChip, isSelected && styles.weekdayChipSelected]}
+                    onPress={() => handleToggleWeekday(w.day)}
+                  >
+                    <Text
+                      style={[styles.weekdayChipText, isSelected && styles.weekdayChipTextSelected]}
+                    >
+                      {w.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Daily Supply Windows (Supports 1, 2, 3 or more windows) */}
+          <View style={styles.windowsSection}>
+            <View style={styles.windowsHeaderRow}>
+              <Text style={styles.inputLabel}>
+                Daily Supply Windows ({windows.length} configured)
+              </Text>
+              <Pressable style={styles.addWindowBtn} onPress={handleAddWindow}>
+                <Plus size={14} color="#0040a1" />
+                <Text style={styles.addWindowBtnText}>Add Window</Text>
+              </Pressable>
+            </View>
+
+            {windows.map((win, idx) => (
+              <View key={win.id} style={styles.windowCard}>
+                <View style={styles.windowCardHeader}>
+                  <Text style={styles.windowCardTitle}>Window {idx + 1}</Text>
+                  {windows.length > 1 && (
+                    <Pressable
+                      style={styles.removeWindowBtn}
+                      onPress={() => handleRemoveWindow(win.id)}
+                    >
+                      <Trash2 size={15} color="#dc2626" />
+                    </Pressable>
+                  )}
+                </View>
+
+                <View style={styles.timeRow}>
+                  <View style={[styles.inputGroup, { flex: 1 }]}>
+                    <Text style={styles.subInputLabel}>Start Time</Text>
+                    <Pressable
+                      style={styles.iconInputWrap}
+                      onPress={() =>
+                        setActiveWindowPicker({ windowId: win.id, type: "start" })
+                      }
+                    >
+                      <Text style={styles.iconInputText}>{win.startTime}</Text>
+                      <Clock size={16} color="#0040a1" />
+                    </Pressable>
+                  </View>
+
+                  <View style={[styles.inputGroup, { flex: 1 }]}>
+                    <Text style={styles.subInputLabel}>End Time</Text>
+                    <Pressable
+                      style={styles.iconInputWrap}
+                      onPress={() =>
+                        setActiveWindowPicker({ windowId: win.id, type: "end" })
+                      }
+                    >
+                      <Text style={styles.iconInputText}>{win.endTime}</Text>
+                      <Clock size={16} color="#0040a1" />
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            ))}
+          </View>
+
+          {/* Remarks */}
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Operational Remarks (Optional)</Text>
             <TextInput
               style={styles.remarksInput}
               placeholder="e.g. Gravity feeder supply for Sector 15"
               placeholderTextColor="#94a3b8"
-              value={remarks}
-              onChangeText={setRemarks}
+              value={generalRemarks}
+              onChangeText={setGeneralRemarks}
             />
           </View>
 
-          {/* Buttons */}
+          {/* Action Buttons */}
           <View style={styles.editorButtons}>
             <Pressable
               style={[styles.saveScheduleBtn, submitting && styles.btnDisabled]}
@@ -488,238 +723,288 @@ export default function WaterScheduleManagementScreen() {
               ) : (
                 <>
                   <Calendar size={18} color="#ffffff" strokeWidth={2.2} />
-                  <Text style={styles.saveScheduleText}>
-                    {editingScheduleId ? "Review & Reschedule" : "Save & Publish Schedule"}
-                  </Text>
+                  <Text style={styles.saveScheduleText}>Publish Supply Pattern</Text>
                 </>
               )}
             </Pressable>
           </View>
         </View>
 
-        {/* Metrics Row */}
-        <View style={styles.metricsRow}>
-          <View style={styles.metricCardActive}>
-            <CheckCircle2 size={22} color="#16a34a" strokeWidth={2.2} />
-            <Text style={styles.metricLabel}>ACTIVE / SCHEDULED</Text>
-            <Text style={styles.metricValueActive}>{activeCount}</Text>
-          </View>
-
-          <View style={styles.metricCardDisruption}>
-            <AlertTriangle size={22} color="#dc2626" strokeWidth={2.2} />
-            <Text style={styles.metricLabelDisruption}>RESCHEDULED / CUTS</Text>
-            <Text style={styles.metricValueDisruption}>{disruptionCount}</Text>
-          </View>
-        </View>
-
-        {/* Current Active Schedules Card */}
-        <View style={styles.activeSchedulesCard}>
-          <View style={styles.activeCardHeader}>
-            <View style={styles.activeTitleRow}>
-              <ClipboardList size={20} color="#0f172a" strokeWidth={2} />
-              <Text style={styles.activeHeaderTitle}>
-                Municipal Schedules ({filteredSchedules.length})
-              </Text>
+        {/* ── 2. Calendar-Based Schedule Display ── */}
+        <View style={styles.calendarSectionCard}>
+          <View style={styles.calendarSectionHeader}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Calendar size={20} color="#0040a1" strokeWidth={2.2} />
+              <Text style={styles.calendarSectionTitle}>Schedule Calendar</Text>
             </View>
-            <Pressable
-              style={styles.filterBtn}
-              onPress={() => setShowFilterModal(true)}
-            >
-              <Filter size={18} color="#0040a1" strokeWidth={2} />
+            <Pressable style={styles.filterBtn} onPress={() => setShowFilterModal(true)}>
+              <Filter size={16} color="#0040a1" />
+              <Text style={styles.filterBtnText}>
+                {filterWardId ? "Filtered" : "All Wards"}
+              </Text>
             </Pressable>
+          </View>
+
+          <Text style={styles.calendarSectionSubtitle}>
+            Select a date to inspect active supply windows and date-specific exceptions for that date.
+          </Text>
+
+          {/* Horizontal Date Navigation Bar */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.calendarBarContent}
+          >
+            {calendarDays.map((item) => {
+              const isSelected = item.dateKey === selectedDate;
+              const isToday = item.dateKey === todayIso;
+
+              return (
+                <Pressable
+                  key={item.dateKey}
+                  style={[
+                    styles.calDateChip,
+                    isSelected && styles.calDateChipSelected,
+                    isToday && !isSelected && styles.calDateChipToday,
+                  ]}
+                  onPress={() => setSelectedDate(item.dateKey)}
+                >
+                  <Text
+                    style={[
+                      styles.calDateChipDay,
+                      isSelected && styles.calDateChipDaySelected,
+                      isToday && !isSelected && styles.calDateChipDayToday,
+                    ]}
+                  >
+                    {isToday ? "TODAY" : item.dayLabel}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.calDateChipDisplay,
+                      isSelected && styles.calDateChipDisplaySelected,
+                    ]}
+                  >
+                    {item.dateDisplay}
+                  </Text>
+                  {item.hasSchedule ? (
+                    <View
+                      style={[
+                        styles.calMarkerDot,
+                        isSelected
+                          ? styles.calMarkerDotSelected
+                          : item.hasDisruption
+                          ? styles.calMarkerDotAlert
+                          : styles.calMarkerDotNormal,
+                      ]}
+                    />
+                  ) : (
+                    <View style={styles.calMarkerPlaceholder} />
+                  )}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {/* ── Selected Date Schedule List ── */}
+          <View style={styles.selectedDateDetailsHeader}>
+            <Text style={styles.selectedDateHeading}>
+              Supply Windows for {selectedDate} ({schedules.length})
+            </Text>
           </View>
 
           {loading ? (
             <View style={styles.loadingBox}>
               <ActivityIndicator color="#0040a1" size="small" />
-              <Text style={styles.loadingText}>Loading water schedules...</Text>
+              <Text style={styles.loadingText}>Loading schedule windows...</Text>
             </View>
-          ) : filteredSchedules.length === 0 ? (
+          ) : schedules.length === 0 ? (
             <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>No schedules match the selected criteria.</Text>
+              <Text style={styles.emptyText}>
+                No water supply windows scheduled for {selectedDate}.
+              </Text>
             </View>
           ) : (
             <View style={styles.schedulesList}>
-              {filteredSchedules.map((item, idx) => {
+              {schedules.map((item) => {
                 const isCancelled = item.status === "CANCELLED";
                 const isOngoing = item.status === "ONGOING";
                 const isCompleted = item.status === "COMPLETED";
-                const isLast = idx === filteredSchedules.length - 1;
 
                 return (
                   <View
                     key={item.id}
                     style={[
-                      styles.scheduleItem,
-                      isCancelled && styles.scheduleItemRestricted,
-                      !isLast && styles.scheduleItemBorder,
+                      styles.scheduleCard,
+                      isCancelled && styles.scheduleCardCancelled,
                     ]}
                   >
-                    <View style={styles.itemTopRow}>
+                    <View style={styles.cardTopRow}>
                       <View
                         style={[
-                          styles.itemIconCircle,
+                          styles.cardIconCircle,
                           isCancelled
-                            ? styles.iconCircleRestricted
+                            ? styles.iconCircleCancelled
                             : isCompleted
                             ? styles.iconCircleCompleted
                             : styles.iconCircleActive,
                         ]}
                       >
                         {isCancelled ? (
-                          <Ban size={18} color="#dc2626" strokeWidth={2} />
+                          <Ban size={18} color="#dc2626" />
                         ) : isOngoing ? (
-                          <Activity size={18} color="#16a34a" strokeWidth={2} />
+                          <Activity size={18} color="#16a34a" />
                         ) : (
-                          <Map size={18} color="#0040a1" strokeWidth={2} />
+                          <Map size={18} color="#0040a1" />
                         )}
                       </View>
 
-                      <View style={styles.itemInfo}>
-                        <Text style={styles.itemZone}>{item.wardName}</Text>
-                        <View style={styles.itemMetaRow}>
-                          <Calendar size={13} color="#64748b" />
-                          <Text style={styles.itemMetaText}>{item.scheduledDate}</Text>
-                        </View>
-                        <View style={styles.itemMetaRow}>
-                          <Clock size={13} color="#64748b" />
-                          <Text style={styles.itemMetaText}>
+                      <View style={styles.cardInfo}>
+                        <Text style={styles.cardWardName}>{item.wardName}</Text>
+                        <Text style={styles.cardArea}>
+                          {item.wardDescription || item.wardName}
+                        </Text>
+                        <View style={styles.cardTimeRow}>
+                          <Clock size={13} color="#475569" />
+                          <Text style={styles.cardTimeText}>
                             {item.startTime} - {item.endTime} ({item.duration})
                           </Text>
                         </View>
-
-                        {/* Plumber Dispatch Status */}
-                        <View style={styles.dispatchStatusRow}>
-                          <Text style={styles.dispatchStatusLabel}>Field Dispatch:</Text>
-                          <Text
-                            style={[
-                              styles.dispatchStatusValue,
-                              item.dispatch.dispatchStatus === "COMPLETED" && styles.dispatchCompletedText,
-                              item.dispatch.dispatchStatus === "DISPATCHED" && styles.dispatchStartedText,
-                            ]}
-                          >
-                            {item.dispatch.statusLabel}
-                          </Text>
-                        </View>
-
-                        {/* Assigned Plumber */}
-                        {item.dispatch.plumber && (
-                          <View style={styles.dispatchStatusRow}>
-                            <Text style={styles.dispatchStatusLabel}>Assigned Plumber:</Text>
-                            <Text style={[styles.dispatchStatusValue, { color: "#0040a1", fontWeight: "700" }]}>
-                              {item.dispatch.plumber.fullname}
-                            </Text>
-                          </View>
-                        )}
-
-                        {item.rescheduleReason && (
-                          <Text style={styles.reasonSnippet} numberOfLines={2}>
-                            Notice: {item.rescheduleReason}
-                          </Text>
-                        )}
                       </View>
                     </View>
 
-                    {/* Bottom Status & Action Buttons */}
-                    <View style={styles.itemBottomRow}>
-                      <View
-                        style={[
-                          styles.badge,
-                          isOngoing
-                            ? styles.badgeOngoing
-                            : item.status === "SCHEDULED"
-                            ? styles.badgeActive
-                            : isCancelled
-                            ? styles.badgeRestricted
-                            : styles.badgeCompleted,
-                        ]}
-                      >
-                        <Text
+                    {/* Status Separation: Planned Schedule Status vs Field Dispatch Status */}
+                    <View style={styles.statusSection}>
+                      <View style={styles.statusRow}>
+                        <Text style={styles.statusLabel}>Schedule Status:</Text>
+                        <View
                           style={[
-                            styles.badgeText,
+                            styles.badge,
                             isOngoing
-                              ? styles.badgeTextOngoing
+                              ? styles.badgeOngoing
                               : item.status === "SCHEDULED"
-                              ? styles.badgeTextActive
+                              ? styles.badgeActive
                               : isCancelled
-                              ? styles.badgeTextRestricted
-                              : styles.badgeTextCompleted,
+                              ? styles.badgeCancelled
+                              : styles.badgeCompleted,
                           ]}
                         >
-                          {item.status}
+                          <Text
+                            style={[
+                              styles.badgeText,
+                              isOngoing
+                                ? styles.badgeTextOngoing
+                                : item.status === "SCHEDULED"
+                                ? styles.badgeTextActive
+                                : isCancelled
+                                ? styles.badgeTextCancelled
+                                : styles.badgeTextCompleted,
+                            ]}
+                          >
+                            {item.status}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.statusRow}>
+                        <Text style={styles.statusLabel}>Field Dispatch:</Text>
+                        <Text
+                          style={[
+                            styles.dispatchValue,
+                            item.dispatch.dispatchStatus === "COMPLETED" && styles.dispatchCompleted,
+                            item.dispatch.dispatchStatus === "DISPATCHED" && styles.dispatchStarted,
+                          ]}
+                        >
+                          {item.dispatch.statusLabel}
                         </Text>
                       </View>
 
-                      <View style={styles.cardActionsRow}>
-                        {!isCancelled && !isCompleted && (
-                          <>
-                            <Pressable
-                              style={styles.editBtnSmall}
-                              onPress={() => handleEditSchedule(item)}
-                            >
-                              <Text style={styles.editLink}>Reschedule</Text>
-                            </Pressable>
+                      {item.dispatch.plumber && (
+                        <View style={styles.statusRow}>
+                          <Text style={styles.statusLabel}>Assigned Plumber:</Text>
+                          <Text style={styles.plumberValue}>{item.dispatch.plumber.fullname}</Text>
+                        </View>
+                      )}
 
-                            <Pressable
-                              style={styles.cancelBtnSmall}
-                              onPress={() => handleCancelSchedule(item)}
-                            >
-                              <Text style={styles.cancelLink}>Cancel</Text>
-                            </Pressable>
-                          </>
-                        )}
-                      </View>
+                      {item.rescheduleReason && (
+                        <View style={styles.reasonNotice}>
+                          <AlertTriangle size={13} color="#b45309" />
+                          <Text style={styles.reasonText}>
+                            Exception Notice: {item.rescheduleReason}
+                          </Text>
+                        </View>
+                      )}
                     </View>
+
+                    {/* Operational Actions */}
+                    {!isCancelled && !isCompleted && (
+                      <View style={styles.cardActionsRow}>
+                        <Pressable
+                          style={styles.rescheduleBtn}
+                          onPress={() => handleOpenReschedule(item)}
+                        >
+                          <Text style={styles.rescheduleBtnText}>Reschedule Date</Text>
+                        </Pressable>
+
+                        <Pressable
+                          style={styles.reassignBtn}
+                          onPress={() => handleOpenReassign(item)}
+                        >
+                          <Text style={styles.reassignBtnText}>Reassign Plumber</Text>
+                        </Pressable>
+
+                        <Pressable
+                          style={styles.cancelBtn}
+                          onPress={() => handleCancelSchedule(item)}
+                        >
+                          <Text style={styles.cancelBtnText}>Cancel</Text>
+                        </Pressable>
+                      </View>
+                    )}
                   </View>
                 );
               })}
             </View>
           )}
-
-          <Pressable
-            style={styles.historicalLinkContainer}
-            onPress={() => setShowHistoryModal(true)}
-          >
-            <Text style={styles.historicalLinkText}>View Historical Change Audit</Text>
-          </Pressable>
         </View>
       </ScrollView>
 
-      {/* Date Picker — Expo UI DateTimePicker (mounted only when open, dismisses on select/cancel) */}
-      {showDatePicker && (
+      {/* ── Native Pickers ── */}
+      {showStartDatePicker && (
         <DateTimePicker
           mode="date"
-          value={datePickerValue}
-          minimumDate={new Date()}
+          value={now}
           accentColor="#0040a1"
-          onValueChange={handleDateChange}
-          onDismiss={() => setShowDatePicker(false)}
+          onValueChange={handleStartDateChange}
+          onDismiss={() => setShowStartDatePicker(false)}
         />
       )}
 
-      {/* Start Time Picker — native dialog on Android, inline on iOS */}
-      {showStartTimePicker && (
+      {showEndDatePicker && (
+        <DateTimePicker
+          mode="date"
+          value={now}
+          minimumDate={now}
+          accentColor="#0040a1"
+          onValueChange={handleEndDateChange}
+          onDismiss={() => setShowEndDatePicker(false)}
+        />
+      )}
+
+      {activeWindowPicker && (
         <DateTimePicker
           mode="time"
-          value={startTimePickerValue}
+          value={
+            activeWindowPicker.type === "start"
+              ? windows.find((w) => w.id === activeWindowPicker.windowId)?.startTimeValue || now
+              : windows.find((w) => w.id === activeWindowPicker.windowId)?.endTimeValue || now
+          }
           accentColor="#0040a1"
-          onValueChange={handleStartTimeChange}
-          onDismiss={() => setShowStartTimePicker(false)}
+          onValueChange={handleWindowTimeChange}
+          onDismiss={() => setActiveWindowPicker(null)}
         />
       )}
 
-      {/* End Time Picker — native dialog on Android, inline on iOS */}
-      {showEndTimePicker && (
-        <DateTimePicker
-          mode="time"
-          value={endTimePickerValue}
-          accentColor="#0040a1"
-          onValueChange={handleEndTimeChange}
-          onDismiss={() => setShowEndTimePicker(false)}
-        />
-      )}
-
-      {/* Ward Selector Modal (15 Municipal Wards) */}
+      {/* Ward Selector Modal */}
       <Modal visible={showWardPicker} transparent animationType="fade">
         <Pressable style={styles.modalOverlay} onPress={() => setShowWardPicker(false)}>
           <View style={styles.pickerModal}>
@@ -755,143 +1040,237 @@ export default function WaterScheduleManagementScreen() {
         <Pressable style={styles.modalOverlay} onPress={() => setShowPlumberPicker(false)}>
           <View style={styles.pickerModal}>
             <Text style={styles.pickerTitle}>Assign Plumber to Ward</Text>
-            {plumbers.length === 0 ? (
-              <View style={{ padding: 20, alignItems: "center" }}>
-                <Text style={{ fontSize: 13, color: "#64748b", textAlign: "center" }}>
-                  No active plumbers found in system.
-                </Text>
-              </View>
-            ) : (
-              <ScrollView style={{ maxHeight: 380 }}>
-                {plumbers.map((p) => (
-                  <Pressable
-                    key={p.id}
-                    style={styles.pickerOption}
-                    onPress={() => {
-                      setSelectedPlumber(p);
-                      setShowPlumberPicker(false);
-                    }}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text
-                        style={[
-                          styles.pickerOptionText,
-                          selectedPlumber?.id === p.id && styles.pickerOptionTextActive,
-                        ]}
-                      >
-                        {p.fullname}
-                      </Text>
-                      <Text style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
-                        {p.email} {p.mobile_no ? `• ${p.mobile_no}` : ""}
-                      </Text>
-                    </View>
-                    {selectedPlumber?.id === p.id && <Check size={16} color="#0040a1" strokeWidth={2.5} />}
-                  </Pressable>
-                ))}
-              </ScrollView>
-            )}
+            <ScrollView style={{ maxHeight: 380 }}>
+              {plumbers.map((p) => (
+                <Pressable
+                  key={p.id}
+                  style={styles.pickerOption}
+                  onPress={() => {
+                    setSelectedPlumber(p);
+                    setShowPlumberPicker(false);
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[
+                        styles.pickerOptionText,
+                        selectedPlumber?.id === p.id && styles.pickerOptionTextActive,
+                      ]}
+                    >
+                      {p.fullname}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                      {p.email} {p.mobile_no ? `• ${p.mobile_no}` : ""}
+                    </Text>
+                  </View>
+                  {selectedPlumber?.id === p.id && <Check size={16} color="#0040a1" strokeWidth={2.5} />}
+                </Pressable>
+              ))}
+            </ScrollView>
           </View>
         </Pressable>
       </Modal>
 
-      {/* Reschedule Confirmation Modal with Mandatory Reason */}
+      {/* Reschedule Modal */}
       <Modal visible={showRescheduleModal} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.rescheduleModalCard}>
-            <View style={styles.rescheduleModalHeader}>
-              <RotateCcw size={20} color="#0040a1" />
-              <Text style={styles.rescheduleModalTitle}>Confirm Rescheduling</Text>
-            </View>
-
-            <Text style={styles.rescheduleModalPrompt}>
-              Revised timings: {startTime} - {endTime} for {selectedWard?.name}.{"\n"}
-              Please provide the official rescheduling reason for citizen notification:
+            <Text style={styles.rescheduleModalTitle}>Reschedule Water Supply</Text>
+            <Text style={styles.rescheduleModalSubtitle}>
+              Publish revised timings for {rescheduleItem?.wardName} on {rescheduleItem?.scheduledDate}.
+              A mandatory operational reason is required for citizen notice.
             </Text>
 
-            <TextInput
-              style={styles.reasonInput}
-              placeholder="e.g. Feeder line pipeline maintenance / pressure stabilization"
-              placeholderTextColor="#94a3b8"
-              value={rescheduleReason}
-              onChangeText={setRescheduleReason}
-              multiline
-              numberOfLines={3}
-            />
+            <View style={styles.timeRow}>
+              <View style={[styles.inputGroup, { flex: 1 }]}>
+                <Text style={styles.inputLabel}>Revised Start Time</Text>
+                <Pressable
+                  style={styles.iconInputWrap}
+                  onPress={() => setRescheduleStartTimePicker(true)}
+                >
+                  <Text style={styles.iconInputText}>{rescheduleStartTime}</Text>
+                  <Clock size={16} color="#0040a1" />
+                </Pressable>
+              </View>
 
-            <View style={styles.rescheduleActionRow}>
+              <View style={[styles.inputGroup, { flex: 1 }]}>
+                <Text style={styles.inputLabel}>Revised End Time</Text>
+                <Pressable
+                  style={styles.iconInputWrap}
+                  onPress={() => setRescheduleEndTimePicker(true)}
+                >
+                  <Text style={styles.iconInputText}>{rescheduleEndTime}</Text>
+                  <Clock size={16} color="#0040a1" />
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Operational Reason (Mandatory)</Text>
+              <TextInput
+                style={styles.rescheduleInput}
+                placeholder="e.g. Feeder line maintenance delayed pressure buildup"
+                placeholderTextColor="#94a3b8"
+                value={rescheduleReason}
+                onChangeText={setRescheduleReason}
+                multiline
+              />
+            </View>
+
+            <View style={styles.modalActionsRow}>
               <Pressable
                 style={styles.modalCancelBtn}
                 onPress={() => setShowRescheduleModal(false)}
+                disabled={submitting}
               >
-                <Text style={styles.modalCancelBtnText}>Cancel</Text>
+                <Text style={styles.modalCancelText}>Cancel</Text>
               </Pressable>
+
               <Pressable
                 style={styles.modalSubmitBtn}
                 onPress={handleConfirmReschedule}
                 disabled={submitting}
               >
-                <Text style={styles.modalSubmitBtnText}>Publish Reschedule</Text>
+                {submitting ? (
+                  <ActivityIndicator color="#ffffff" size="small" />
+                ) : (
+                  <Text style={styles.modalSubmitText}>Publish Revision</Text>
+                )}
               </Pressable>
             </View>
           </View>
         </View>
       </Modal>
 
-      {/* Filter Modal */}
-      <Modal visible={showFilterModal} transparent animationType="fade">
-        <Pressable style={styles.modalOverlay} onPress={() => setShowFilterModal(false)}>
-          <View style={styles.pickerModal}>
-            <Text style={styles.pickerTitle}>Filter by Status</Text>
-            {(["All", "SCHEDULED", "ONGOING", "COMPLETED", "CANCELLED"] as const).map((ft) => (
+      {/* ── Reassign Plumber Modal ── */}
+      <Modal
+        visible={showReassignModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !reassignSubmitting && setShowReassignModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeaderRow}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Wrench size={18} color="#0040a1" />
+                <Text style={styles.modalTitle}>Reassign Field Plumber</Text>
+              </View>
               <Pressable
-                key={ft}
-                style={styles.pickerOption}
-                onPress={() => {
-                  setFilterType(ft);
-                  setShowFilterModal(false);
-                }}
+                onPress={() => !reassignSubmitting && setShowReassignModal(false)}
+                hitSlop={8}
               >
-                <Text style={[styles.pickerOptionText, filterType === ft && styles.pickerOptionTextActive]}>
-                  {ft === "All" ? "All Schedules" : ft}
-                </Text>
-                {filterType === ft && <Check size={16} color="#0040a1" strokeWidth={2.5} />}
-              </Pressable>
-            ))}
-          </View>
-        </Pressable>
-      </Modal>
-
-      {/* Historical Change History Modal */}
-      <Modal visible={showHistoryModal} transparent animationType="slide">
-        <View style={styles.historyModalOverlay}>
-          <View style={styles.historyModalCard}>
-            <View style={styles.historyModalHeader}>
-              <Text style={styles.historyModalTitle}>Schedule Changes History</Text>
-              <Pressable onPress={() => setShowHistoryModal(false)}>
-                <X size={20} color="#64748b" />
+                <X size={18} color="#64748b" />
               </Pressable>
             </View>
-            <ScrollView style={{ maxHeight: 380 }}>
-              {schedules
-                .filter((s) => s.isRescheduled || s.status === "CANCELLED")
-                .map((s) => (
-                  <View key={s.id} style={styles.historyItem}>
-                    <Text style={styles.historyZone}>{s.wardName}</Text>
-                    <Text style={styles.historySub}>
-                      {s.scheduledDate} • {s.startTime} - {s.endTime}
-                    </Text>
-                    <Text style={styles.historyStatus}>
-                      {s.rescheduleReason || (s.status === "CANCELLED" ? "Cancelled by Engineer" : "Rescheduled")}
-                    </Text>
-                  </View>
-                ))}
-              {schedules.filter((s) => s.isRescheduled || s.status === "CANCELLED").length === 0 && (
-                <Text style={styles.emptyHistoryText}>No rescheduled or cancelled items recorded.</Text>
-              )}
+
+            {reassignItem && (
+              <View style={styles.reassignInfoCard}>
+                <Text style={styles.reassignInfoWard}>
+                  {reassignItem.wardName} ({reassignItem.startTime} – {reassignItem.endTime})
+                </Text>
+                <Text style={styles.reassignInfoDesc}>
+                  Select the municipal plumber responsible for valve operations. The previous plumber will be unassigned immediately.
+                </Text>
+              </View>
+            )}
+
+            <Text style={styles.inputLabel}>Available Plumbers</Text>
+            <ScrollView style={{ maxHeight: 220 }} showsVerticalScrollIndicator={false}>
+              {plumbers.map((p) => {
+                const isSelected = targetReassignPlumber?.id === p.id;
+                return (
+                  <Pressable
+                    key={p.id}
+                    style={[
+                      styles.plumberOptionRow,
+                      isSelected && styles.plumberOptionRowSelected,
+                    ]}
+                    onPress={() => setTargetReassignPlumber(p)}
+                  >
+                    <View style={styles.plumberOptionLeft}>
+                      <View
+                        style={[
+                          styles.plumberAvatar,
+                          isSelected && styles.plumberAvatarSelected,
+                        ]}
+                      >
+                        <Wrench size={14} color={isSelected ? "#ffffff" : "#0040a1"} />
+                      </View>
+                      <View>
+                        <Text
+                          style={[
+                            styles.plumberOptionName,
+                            isSelected && styles.plumberOptionNameSelected,
+                          ]}
+                        >
+                          {p.fullname}
+                        </Text>
+                        <Text style={styles.plumberOptionPhone}>
+                          {p.mobile_no || p.employeeId || p.email}
+                        </Text>
+                      </View>
+                    </View>
+                    {isSelected && <Check size={16} color="#0040a1" strokeWidth={2.5} />}
+                  </Pressable>
+                );
+              })}
             </ScrollView>
+
+            <View style={styles.modalActionsRow}>
+              <Pressable
+                style={styles.modalCancelBtn}
+                onPress={() => setShowReassignModal(false)}
+                disabled={reassignSubmitting}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.modalSubmitBtn,
+                  !targetReassignPlumber && { backgroundColor: "#94a3b8" },
+                ]}
+                onPress={handleConfirmReassign}
+                disabled={reassignSubmitting || !targetReassignPlumber}
+              >
+                {reassignSubmitting ? (
+                  <ActivityIndicator color="#ffffff" size="small" />
+                ) : (
+                  <Text style={styles.modalSubmitText}>Confirm Reassignment</Text>
+                )}
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
+
+      {/* Reschedule Time Pickers */}
+      {rescheduleStartTimePicker && (
+        <DateTimePicker
+          mode="time"
+          value={parseTime12h(rescheduleStartTime)}
+          accentColor="#0040a1"
+          onValueChange={(_e, d) => {
+            setRescheduleStartTime(toTime12h(d));
+            setRescheduleStartTimePicker(false);
+          }}
+          onDismiss={() => setRescheduleStartTimePicker(false)}
+        />
+      )}
+
+      {rescheduleEndTimePicker && (
+        <DateTimePicker
+          mode="time"
+          value={parseTime12h(rescheduleEndTime)}
+          accentColor="#0040a1"
+          onValueChange={(_e, d) => {
+            setRescheduleEndTime(toTime12h(d));
+            setRescheduleEndTimePicker(false);
+          }}
+          onDismiss={() => setRescheduleEndTimePicker(false)}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -909,284 +1288,476 @@ const styles = StyleSheet.create({
     borderBottomColor: "#f1f5f9",
   },
   brandTitle: { fontSize: 16, fontWeight: "700", color: "#0040a1" },
-  bellBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  bellBtn: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   scroll: { flex: 1 },
-  scrollContent: { padding: 16, paddingBottom: 40, gap: 16 },
+  scrollContent: { padding: 16, gap: 16 },
 
-  headerSection: { gap: 6 },
-  pageTitle: { fontSize: 24, fontWeight: "800", color: "#0f172a", letterSpacing: -0.4 },
-  pageSubtitle: { fontSize: 13, color: "#475569", lineHeight: 19 },
+  headerSection: { gap: 4 },
+  pageTitle: { fontSize: 24, fontWeight: "800", color: "#0f172a" },
+  pageSubtitle: { fontSize: 13, color: "#475569", lineHeight: 18 },
 
+  // Editor Card
   editorCard: {
     backgroundColor: "#ffffff",
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: "#e2e8f0",
-    borderTopWidth: 3,
-    borderTopColor: "#0040a1",
     padding: 16,
-    gap: 14,
+    gap: 12,
   },
   cardHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: 8,
     marginBottom: 4,
   },
-  cardHeaderTitle: { fontSize: 16, fontWeight: "700", color: "#0f172a", flex: 1, marginLeft: 8 },
-  cancelEditBtn: { paddingHorizontal: 8, paddingVertical: 4, backgroundColor: "#fee2e2", borderRadius: 6 },
-  cancelEditText: { fontSize: 12, color: "#dc2626", fontWeight: "600" },
-
-  inputGroup: { gap: 6 },
-  inputLabel: { fontSize: 13, fontWeight: "600", color: "#334155" },
-  selectBox: {
-    height: 44,
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#ffffff",
-  },
-  selectBoxText: { fontSize: 14, color: "#0f172a", flex: 1 },
-  iconInputWrap: {
-    height: 44,
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#ffffff",
-  },
-  iconInputText: { fontSize: 14, color: "#0f172a" },
-  timeRow: { flexDirection: "row", gap: 12 },
-  remarksInput: {
-    height: 44,
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    fontSize: 14,
+  cardHeaderTitle: {
+    fontSize: 16,
+    fontWeight: "800",
     color: "#0f172a",
   },
 
-  editorButtons: { gap: 10, marginTop: 6 },
+  inputGroup: { gap: 6 },
+  inputLabel: { fontSize: 12, fontWeight: "700", color: "#334155" },
+  subInputLabel: { fontSize: 11, fontWeight: "600", color: "#64748b" },
+
+  selectBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    backgroundColor: "#f8fafc",
+  },
+  selectBoxText: { fontSize: 13, color: "#0f172a", fontWeight: "600" },
+
+  timeRow: { flexDirection: "row", gap: 12 },
+  iconInputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    backgroundColor: "#f8fafc",
+  },
+  iconInputText: { fontSize: 13, color: "#0f172a", fontWeight: "600" },
+
+  // Weekday Chips
+  weekdayRow: { flexDirection: "row", gap: 6 },
+  weekdayChip: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: "center",
+    borderRadius: 8,
+    backgroundColor: "#f1f5f9",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+  },
+  weekdayChipSelected: {
+    backgroundColor: "#0040a1",
+    borderColor: "#0040a1",
+  },
+  weekdayChipText: { fontSize: 11, fontWeight: "700", color: "#64748b" },
+  weekdayChipTextSelected: { color: "#ffffff" },
+
+  // Multi-Windows
+  windowsSection: { gap: 10, marginTop: 4 },
+  windowsHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  addWindowBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#e0e7ff",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  addWindowBtnText: { fontSize: 12, fontWeight: "700", color: "#0040a1" },
+
+  windowCard: {
+    backgroundColor: "#f8fafc",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    padding: 12,
+    gap: 8,
+  },
+  windowCardHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  windowCardTitle: { fontSize: 12, fontWeight: "700", color: "#1e293b" },
+  removeWindowBtn: { padding: 4 },
+
+  remarksInput: {
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: "#0f172a",
+    backgroundColor: "#f8fafc",
+  },
+
+  editorButtons: { marginTop: 4 },
   saveScheduleBtn: {
     backgroundColor: "#0040a1",
-    height: 46,
-    borderRadius: 8,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
+    paddingVertical: 13,
+    borderRadius: 10,
   },
   btnDisabled: { opacity: 0.6 },
   saveScheduleText: { fontSize: 14, fontWeight: "700", color: "#ffffff" },
 
-  metricsRow: { flexDirection: "row", gap: 12 },
-  metricCardActive: {
-    flex: 1,
+  // Calendar Section
+  calendarSectionCard: {
     backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#bbf7d0",
-    borderRadius: 12,
-    padding: 14,
-    gap: 4,
-  },
-  metricLabel: { fontSize: 11, fontWeight: "700", color: "#64748b", letterSpacing: 0.5 },
-  metricValueActive: { fontSize: 22, fontWeight: "800", color: "#0f172a" },
-  metricCardDisruption: {
-    flex: 1,
-    backgroundColor: "#fff5f5",
-    borderWidth: 1,
-    borderColor: "#fecaca",
-    borderRadius: 12,
-    padding: 14,
-    gap: 4,
-  },
-  metricLabelDisruption: { fontSize: 11, fontWeight: "700", color: "#dc2626", letterSpacing: 0.5 },
-  metricValueDisruption: { fontSize: 22, fontWeight: "800", color: "#dc2626" },
-
-  activeSchedulesCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: "#e2e8f0",
-    overflow: "hidden",
+    padding: 16,
+    gap: 12,
   },
-  activeCardHeader: {
+  calendarSectionHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  calendarSectionTitle: { fontSize: 16, fontWeight: "800", color: "#0f172a" },
+  calendarSectionSubtitle: { fontSize: 12, color: "#64748b", lineHeight: 17 },
+  filterBtn: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    padding: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: "#f1f5f9",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: "#eff6ff",
   },
-  activeTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  activeHeaderTitle: { fontSize: 15, fontWeight: "700", color: "#0f172a" },
-  filterBtn: { padding: 4 },
+  filterBtnText: { fontSize: 12, fontWeight: "700", color: "#0040a1" },
 
-  loadingBox: { padding: 24, alignItems: "center", gap: 8 },
-  loadingText: { fontSize: 13, color: "#64748b" },
-  emptyBox: { padding: 24, alignItems: "center" },
-  emptyText: { fontSize: 13, color: "#94a3b8" },
-
-  schedulesList: {},
-  scheduleItem: { padding: 14, gap: 10 },
-  scheduleItemRestricted: { backgroundColor: "#fffafa" },
-  scheduleItemBorder: { borderBottomWidth: 1, borderBottomColor: "#f1f5f9" },
-  itemTopRow: { flexDirection: "row", gap: 12 },
-  itemIconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+  calendarBarContent: { gap: 8, paddingVertical: 4 },
+  calDateChip: {
+    width: 66,
+    height: 70,
+    backgroundColor: "#f8fafc",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
     alignItems: "center",
     justifyContent: "center",
+    paddingVertical: 6,
   },
-  iconCircleActive: { backgroundColor: "#eff6ff" },
-  iconCircleRestricted: { backgroundColor: "#fee2e2" },
-  iconCircleCompleted: { backgroundColor: "#f1f5f9" },
-  itemInfo: { flex: 1, gap: 4 },
-  itemZone: { fontSize: 15, fontWeight: "700", color: "#0f172a" },
-  itemMetaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  itemMetaText: { fontSize: 12, color: "#64748b" },
-  dispatchStatusRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
-  dispatchStatusLabel: { fontSize: 11, fontWeight: "600", color: "#64748b" },
-  dispatchStatusValue: { fontSize: 11, fontWeight: "700", color: "#b45309" },
-  dispatchStartedText: { color: "#0284c7" },
-  dispatchCompletedText: { color: "#16a34a" },
-  reasonSnippet: { fontSize: 11.5, color: "#b45309", fontStyle: "italic", marginTop: 2 },
-
-  itemBottomRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingTop: 4,
+  calDateChipToday: {
+    borderColor: "#0040a1",
+    borderWidth: 1.5,
   },
-  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  badgeActive: { backgroundColor: "#dbeafe" },
-  badgeOngoing: { backgroundColor: "#dcfce7" },
-  badgeRestricted: { backgroundColor: "#fee2e2" },
-  badgeCompleted: { backgroundColor: "#f1f5f9" },
-  badgeText: { fontSize: 11, fontWeight: "700" },
-  badgeTextActive: { color: "#1d4ed8" },
-  badgeTextOngoing: { color: "#166534" },
-  badgeTextRestricted: { color: "#b91c1c" },
-  badgeTextCompleted: { color: "#64748b" },
+  calDateChipSelected: {
+    backgroundColor: "#0040a1",
+    borderColor: "#0040a1",
+  },
+  calDateChipDay: { fontSize: 10, fontWeight: "800", color: "#64748b" },
+  calDateChipDayToday: { color: "#0040a1" },
+  calDateChipDaySelected: { color: "#ffffff" },
+  calDateChipDisplay: { fontSize: 13, fontWeight: "800", color: "#0f172a", marginVertical: 2 },
+  calDateChipDisplaySelected: { color: "#ffffff" },
+  calMarkerDot: { width: 5, height: 5, borderRadius: 2.5, marginTop: 2 },
+  calMarkerDotSelected: { backgroundColor: "#ffffff" },
+  calMarkerDotNormal: { backgroundColor: "#0040a1" },
+  calMarkerDotAlert: { backgroundColor: "#dc2626" },
+  calMarkerPlaceholder: { width: 5, height: 5, marginTop: 2 },
 
-  cardActionsRow: { flexDirection: "row", alignItems: "center", gap: 14 },
-  editBtnSmall: {},
-  editLink: { fontSize: 13, fontWeight: "700", color: "#0040a1" },
-  cancelBtnSmall: {},
-  cancelLink: { fontSize: 13, fontWeight: "700", color: "#dc2626" },
-
-  historicalLinkContainer: {
-    padding: 12,
-    alignItems: "center",
+  selectedDateDetailsHeader: {
+    marginTop: 8,
     borderTopWidth: 1,
     borderTopColor: "#f1f5f9",
-    backgroundColor: "#f8fafc",
+    paddingTop: 12,
   },
-  historicalLinkText: { fontSize: 13, fontWeight: "600", color: "#0040a1" },
+  selectedDateHeading: { fontSize: 14, fontWeight: "700", color: "#0f172a" },
 
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.45)",
+  loadingBox: { padding: 20, alignItems: "center", gap: 8 },
+  loadingText: { fontSize: 13, color: "#64748b" },
+  emptyBox: {
+    padding: 24,
+    alignItems: "center",
+    backgroundColor: "#f8fafc",
+    borderRadius: 10,
+  },
+  emptyText: { fontSize: 13, color: "#64748b", textAlign: "center" },
+
+  schedulesList: { gap: 10 },
+  scheduleCard: {
+    backgroundColor: "#f8fafc",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    padding: 14,
+    gap: 10,
+  },
+  scheduleCardCancelled: {
+    backgroundColor: "#fef2f2",
+    borderColor: "#fecaca",
+  },
+  cardTopRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  cardIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+  },
+  iconCircleActive: { backgroundColor: "#dbeafe" },
+  iconCircleCompleted: { backgroundColor: "#dcfce7" },
+  iconCircleCancelled: { backgroundColor: "#fee2e2" },
+  cardInfo: { flex: 1 },
+  cardWardName: { fontSize: 14, fontWeight: "700", color: "#0f172a" },
+  cardArea: { fontSize: 12, color: "#64748b", marginTop: 1 },
+  cardTimeRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 4 },
+  cardTimeText: { fontSize: 12, fontWeight: "600", color: "#334155" },
+
+  statusSection: {
+    borderTopWidth: 1,
+    borderTopColor: "#e2e8f0",
+    paddingTop: 8,
+    gap: 6,
+  },
+  statusRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  statusLabel: { fontSize: 12, color: "#64748b" },
+  dispatchValue: { fontSize: 12, fontWeight: "600", color: "#0369a1" },
+  dispatchCompleted: { color: "#16a34a", fontWeight: "700" },
+  dispatchStarted: { color: "#0284c7", fontWeight: "700" },
+  plumberValue: { fontSize: 12, fontWeight: "700", color: "#0040a1" },
+
+  badge: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 5 },
+  badgeActive: { backgroundColor: "#dbeafe" },
+  badgeOngoing: { backgroundColor: "#dcfce7" },
+  badgeCompleted: { backgroundColor: "#f1f5f9" },
+  badgeCancelled: { backgroundColor: "#fee2e2" },
+  badgeText: { fontSize: 10, fontWeight: "800" },
+  badgeTextActive: { color: "#1d4ed8" },
+  badgeTextOngoing: { color: "#16a34a" },
+  badgeTextCompleted: { color: "#475569" },
+  badgeTextCancelled: { color: "#dc2626" },
+
+  reasonNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#fffbeb",
+    borderWidth: 1,
+    borderColor: "#fde68a",
+    padding: 6,
+    borderRadius: 6,
+    marginTop: 2,
+  },
+  reasonText: { fontSize: 11, color: "#92400e", fontWeight: "600" },
+
+  cardActionsRow: {
+    flexDirection: "row",
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: "#e2e8f0",
+    paddingTop: 8,
+  },
+  rescheduleBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: "center",
+    borderRadius: 6,
+    backgroundColor: "#e0e7ff",
+  },
+  rescheduleBtnText: { fontSize: 12, fontWeight: "700", color: "#0040a1" },
+  cancelBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    alignItems: "center",
+    borderRadius: 6,
+    backgroundColor: "#fee2e2",
+  },
+  cancelBtnText: { fontSize: 12, fontWeight: "700", color: "#dc2626" },
+  reassignBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: "center",
+    borderRadius: 6,
+    backgroundColor: "#f0fdf4",
+    borderWidth: 1,
+    borderColor: "#bbf7d0",
+  },
+  reassignBtnText: { fontSize: 12, fontWeight: "700", color: "#16a34a" },
+
+  reassignInfoCard: {
+    backgroundColor: "#f8fafc",
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    gap: 4,
+  },
+  reassignInfoWard: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#0f172a",
+  },
+  reassignInfoDesc: {
+    fontSize: 12,
+    color: "#64748b",
+    lineHeight: 16,
+  },
+  plumberOptionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#f1f5f9",
+    marginBottom: 6,
+    backgroundColor: "#ffffff",
+  },
+  plumberOptionRowSelected: {
+    borderColor: "#0040a1",
+    backgroundColor: "#eff6ff",
+  },
+  plumberOptionLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  plumberAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "#e0e7ff",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  plumberAvatarSelected: {
+    backgroundColor: "#0040a1",
+  },
+  plumberOptionName: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1e293b",
+  },
+  plumberOptionNameSelected: {
+    color: "#0040a1",
+  },
+  plumberOptionPhone: {
+    fontSize: 11,
+    color: "#64748b",
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
     padding: 20,
   },
-  pickerModal: {
-    width: "100%",
-    maxWidth: 360,
+  modalCard: {
     backgroundColor: "#ffffff",
-    borderRadius: 14,
-    padding: 18,
-    gap: 8,
+    borderRadius: 16,
+    padding: 20,
+    width: "100%",
+    maxWidth: 400,
+    gap: 12,
   },
-  pickerTitle: { fontSize: 16, fontWeight: "700", color: "#0f172a", marginBottom: 6 },
+  modalHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#0f172a",
+  },
+  pickerModal: {
+    backgroundColor: "#ffffff",
+    borderRadius: 16,
+    padding: 20,
+    width: "100%",
+    maxWidth: 380,
+    maxHeight: 480,
+  },
+  pickerTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#0f172a",
+    marginBottom: 12,
+  },
   pickerOption: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingVertical: 12,
-    paddingHorizontal: 8,
-    borderRadius: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f1f5f9",
   },
   pickerOptionText: { fontSize: 14, color: "#334155" },
-  pickerOptionTextActive: { color: "#0040a1", fontWeight: "700" },
+  pickerOptionTextActive: { fontWeight: "700", color: "#0040a1" },
 
+  // Reschedule Modal
   rescheduleModalCard: {
-    width: "100%",
-    maxWidth: 360,
     backgroundColor: "#ffffff",
     borderRadius: 16,
-    padding: 20,
-    gap: 12,
+    padding: 22,
+    width: "100%",
+    maxWidth: 400,
+    gap: 14,
   },
-  rescheduleModalHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  rescheduleModalTitle: { fontSize: 17, fontWeight: "700", color: "#0f172a" },
-  rescheduleModalPrompt: { fontSize: 13, color: "#475569", lineHeight: 18 },
-  reasonInput: {
+  rescheduleModalTitle: { fontSize: 17, fontWeight: "800", color: "#0f172a" },
+  rescheduleModalSubtitle: { fontSize: 12, color: "#64748b", lineHeight: 18 },
+  rescheduleInput: {
     borderWidth: 1,
     borderColor: "#cbd5e1",
     borderRadius: 8,
     padding: 10,
     fontSize: 13,
     color: "#0f172a",
-    minHeight: 70,
+    minHeight: 60,
     textAlignVertical: "top",
   },
-  rescheduleActionRow: { flexDirection: "row", gap: 10, marginTop: 4 },
+  modalActionsRow: { flexDirection: "row", gap: 10, marginTop: 4 },
   modalCancelBtn: {
     flex: 1,
-    height: 42,
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    borderRadius: 8,
+    paddingVertical: 12,
     alignItems: "center",
-    justifyContent: "center",
+    borderRadius: 8,
+    backgroundColor: "#f1f5f9",
   },
-  modalCancelBtnText: { fontSize: 14, fontWeight: "600", color: "#64748b" },
+  modalCancelText: { fontSize: 13, fontWeight: "700", color: "#475569" },
   modalSubmitBtn: {
     flex: 1,
-    height: 42,
-    backgroundColor: "#0040a1",
+    paddingVertical: 12,
+    alignItems: "center",
     borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
+    backgroundColor: "#0040a1",
   },
-  modalSubmitBtnText: { fontSize: 14, fontWeight: "700", color: "#ffffff" },
-
-  historyModalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.45)",
-    justifyContent: "flex-end",
-  },
-  historyModalCard: {
-    backgroundColor: "#ffffff",
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    maxHeight: "80%",
-  },
-  historyModalHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: "#f1f5f9",
-    paddingBottom: 10,
-  },
-  historyModalTitle: { fontSize: 17, fontWeight: "700", color: "#0f172a" },
-  historyItem: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#f8fafc", gap: 3 },
-  historyZone: { fontSize: 14, fontWeight: "700", color: "#0f172a" },
-  historySub: { fontSize: 12, color: "#64748b" },
-  historyStatus: { fontSize: 12, color: "#0040a1", fontStyle: "italic" },
-  emptyHistoryText: { fontSize: 13, color: "#94a3b8", textAlign: "center", paddingVertical: 20 },
+  modalSubmitText: { fontSize: 13, fontWeight: "700", color: "#ffffff" },
 });

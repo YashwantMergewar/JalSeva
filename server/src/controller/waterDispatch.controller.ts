@@ -9,6 +9,7 @@ import {
   getPlumberDispatchByIdService,
   startPlumberDispatchService,
   completePlumberDispatchService,
+  getPlumberCalendarDatesService,
 } from "../services/waterDispatch.services.js";
 
 const getParam = (param: string | string[] | undefined): string =>
@@ -32,13 +33,42 @@ export const listPlumberDispatchesController = AsyncHandler.wrap(
       throw new ApiError(401, "Authentication required");
     }
 
-    const { status, wardId } = req.query;
-    const filters: { status?: string; wardId?: string } = {};
+    const { status, wardId, date, scope } = req.query;
+    const filters: {
+      status?: string;
+      wardId?: string;
+      date?: string;
+      scope?: "today" | "upcoming" | "history" | "all";
+    } = {};
     if (typeof status === "string") filters.status = status;
     if (typeof wardId === "string") filters.wardId = wardId;
+    if (typeof date === "string") filters.date = date;
+    if (typeof scope === "string" && ["today", "upcoming", "history", "all"].includes(scope)) {
+      filters.scope = scope as any;
+    }
 
     const result = await listPlumberDispatchesService(req.user.id, filters);
     return res.status(200).json(ApiResponse.success("Plumber dispatches retrieved successfully", result));
+  }
+);
+
+/**
+ * GET /api/v1/plumber/calendar
+ * Dates containing assigned tasks for the authenticated plumber
+ */
+export const getPlumberCalendarDatesController = AsyncHandler.wrap(
+  async (req: Request, res: Response) => {
+    if (!req.user) {
+      throw new ApiError(401, "Authentication required");
+    }
+
+    const { startDate, endDate } = req.query;
+    const result = await getPlumberCalendarDatesService(
+      req.user.id,
+      typeof startDate === "string" ? startDate : undefined,
+      typeof endDate === "string" ? endDate : undefined
+    );
+    return res.status(200).json(ApiResponse.success("Plumber calendar dates retrieved successfully", result));
   }
 );
 

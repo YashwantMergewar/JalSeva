@@ -16,6 +16,8 @@ import {
   cancelWaterScheduleService,
   listMunicipalWardsService,
   getPlumbersService,
+  getCalendarOverviewService,
+  reassignRulePlumberService,
 } from "../services/waterSchedule.services.js";
 
 const getParam = (param: string | string[] | undefined): string =>
@@ -28,6 +30,22 @@ const getValidationErrorMessage = (error: ZodError, fallback: string) => {
   const firstIssue = error.issues[0];
   return firstIssue?.message || fallback;
 };
+
+/**
+ * GET /api/v1/water-schedules/calendar/overview
+ * Overview of dates with scheduled water supply
+ */
+export const getCalendarOverviewController = AsyncHandler.wrap(
+  async (req: Request, res: Response) => {
+    const { wardId, startDate, endDate } = req.query;
+    const result = await getCalendarOverviewService({
+      wardId: typeof wardId === "string" ? wardId : undefined,
+      startDate: typeof startDate === "string" ? startDate : undefined,
+      endDate: typeof endDate === "string" ? endDate : undefined,
+    });
+    return res.status(200).json(ApiResponse.success("Calendar overview retrieved successfully", result));
+  }
+);
 
 /**
  * GET /api/v1/water-schedules/plumbers
@@ -189,5 +207,27 @@ export const getPublicWardSchedulesController = AsyncHandler.wrap(
 
     const result = await listWaterSchedulesService(filters);
     return res.status(200).json(ApiResponse.success("Ward water schedules retrieved successfully", result));
+  }
+);
+
+/**
+ * PATCH /api/v1/water-schedules/rules/:ruleId/reassign
+ * Engineer reassigns the plumber on a recurring schedule rule
+ */
+export const reassignRulePlumberController = AsyncHandler.wrap(
+  async (req: Request, res: Response) => {
+    if (!req.user) {
+      throw new ApiError(401, "Authentication required");
+    }
+    const ruleId = getParam(req.params.ruleId);
+    if (!ruleId) {
+      throw new ApiError(400, "Rule ID is required");
+    }
+    const { plumberId } = req.body;
+    if (!plumberId || typeof plumberId !== "string") {
+      throw new ApiError(400, "plumberId is required");
+    }
+    const result = await reassignRulePlumberService(ruleId, plumberId, req.user.id);
+    return res.status(200).json(ApiResponse.success("Plumber reassigned successfully", result));
   }
 );

@@ -6,9 +6,14 @@ import {
   AlertCircle,
   UserRound,
 } from "lucide-react-native";
-import { View, StyleSheet, Text } from "react-native";
+import { View, StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function CitizenTabsLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(insets.bottom, 8);
+  const tabHeight = 58 + bottomPadding;
+
   return (
     <Tabs
       screenOptions={{
@@ -16,11 +21,11 @@ export default function CitizenTabsLayout() {
         tabBarActiveTintColor: "#004d40",
         tabBarInactiveTintColor: "#64748b",
         tabBarStyle: {
-          height: 68,
+          height: tabHeight,
           borderTopWidth: 1,
           borderTopColor: "#e2e8f0",
           backgroundColor: "#ffffff",
-          paddingBottom: 8,
+          paddingBottom: bottomPadding,
           paddingTop: 6,
         },
         tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },

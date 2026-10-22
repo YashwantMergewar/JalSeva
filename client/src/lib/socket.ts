@@ -7,12 +7,16 @@ const SOCKET_SERVER_URL = BASE_API_URL.replace(/\/api\/v1\/?$/, "");
 let socketInstance: Socket | null = null;
 
 /**
- * Returns the singleton Socket.io client instance
+ * Returns the singleton Socket.io client instance.
+ * If the instance already exists but is disconnected (e.g. after a network drop),
+ * it is reconnected rather than returned dead.
  */
 export function getSocket(): Socket {
   if (!socketInstance) {
     socketInstance = io(SOCKET_SERVER_URL, {
-      transports: ["websocket", "polling"],
+      // React Native's XHR layer cannot reliably handle the polling → websocket
+      // upgrade handshake; using websocket-only avoids the xhr poll error entirely.
+      transports: ["websocket"],
       autoConnect: true,
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -29,10 +33,17 @@ export function getSocket(): Socket {
       console.log("[Socket.io Client] Disconnected:", reason);
     });
 
+    // Use console.warn instead of console.error so transient reconnection
+    // attempts don't trigger the red "Console Error" overlay in Expo dev tools.
     socketInstance.on("connect_error", (error) => {
-      // console.log(error.message);
-      console.error("[Socket.io Client] Connection error:", error.message);
+      console.warn("[Socket.io Client] Connection error:", error.message);
     });
+  }
+
+  // If the singleton exists but is disconnected (e.g. app came back from background),
+  // explicitly reconnect it so screens get live updates immediately.
+  if (!socketInstance.connected) {
+    socketInstance.connect();
   }
 
   return socketInstance;

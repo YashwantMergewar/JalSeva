@@ -9,9 +9,11 @@ export const API_ENDPOINTS = {
   },
   WATER_SCHEDULES: {
     BASE: "/water-schedules",
+    CALENDAR: "/water-schedules/calendar/overview",
     BY_ID: (id: string) => `/water-schedules/${id}`,
     RESCHEDULE: (id: string) => `/water-schedules/${id}/reschedule`,
     CANCEL: (id: string) => `/water-schedules/${id}/cancel`,
+    REASSIGN_RULE: (ruleId: string) => `/water-schedules/rules/${ruleId}/reassign`,
   },
   PUBLIC: {
     WARDS: "/public/wards",
@@ -21,6 +23,7 @@ export const API_ENDPOINTS = {
   },
   PLUMBER: {
     DISPATCHES: "/plumber/dispatches",
+    CALENDAR: "/plumber/dispatches/calendar/dates", // mounted inside waterDispatchRouter at /plumber/dispatches
     DISPATCH_BY_ID: (id: string) => `/plumber/dispatches/${id}`,
     START: (id: string) => `/plumber/dispatches/${id}/start`,
     COMPLETE: (id: string) => `/plumber/dispatches/${id}/complete`,

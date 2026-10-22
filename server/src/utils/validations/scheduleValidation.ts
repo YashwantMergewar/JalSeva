@@ -1,16 +1,32 @@
 import { z } from "zod";
 
-// Helper regex to match standard HH:mm or hh:mm A/PM or ISO time
-const timeRegex = /^(?:(?:0?[1-9]|1[0-2]):[0-5][0-9]\s*(?:AM|PM|am|pm)|(?:[01]?[0-9]|2[0-3]):[0-5][0-9])$/;
+export const supplyWindowSchema = z.object({
+  startTime: z.string().trim().min(1, "Start time is required"),
+  endTime: z.string().trim().min(1, "End time is required"),
+  plumberId: z.string().trim().optional(),
+  remarks: z.string().trim().max(500, "Remarks must not exceed 500 characters").optional(),
+});
 
 export const createScheduleSchema = z.object({
   wardId: z.string().trim().min(1, "Ward selection is required"),
-  scheduledDate: z.string().trim().min(1, "Schedule date is required"),
-  startTime: z.string().trim().min(1, "Start time is required"),
-  endTime: z.string().trim().min(1, "End time is required"),
+  startDate: z.string().trim().optional(),
+  scheduledDate: z.string().trim().optional(),
+  endDate: z.string().trim().optional(),
+  daysOfWeek: z.array(z.number().int().min(0).max(6)).optional(),
+  windows: z.array(supplyWindowSchema).min(1, "At least one supply window is required").optional(),
+  // Single-window backwards compatibility
+  startTime: z.string().trim().optional(),
+  endTime: z.string().trim().optional(),
+  plumberId: z.string().trim().optional(),
+  defaultPlumberId: z.string().trim().optional(),
+  repeatDays: z.coerce.number().int().min(1).max(30).optional(),
   remarks: z.string().trim().max(500, "Remarks must not exceed 500 characters").optional(),
-  plumberId: z.string().trim().min(1, "Please select an assigned plumber for this schedule"),
-  repeatDays: z.coerce.number().int().min(1).max(30).default(7).optional(),
+}).refine((data) => {
+  if (data.windows && data.windows.length > 0) return true;
+  return !!(data.startTime && data.endTime);
+}, {
+  message: "Either windows array or startTime and endTime must be provided",
+  path: ["windows"],
 });
 
 export const rescheduleScheduleSchema = z.object({
@@ -36,7 +52,9 @@ export const plumberDispatchActionSchema = z.object({
   remarks: z.string().trim().max(500, "Remarks must not exceed 500 characters").optional(),
 });
 
+export type SupplyWindowInput = z.infer<typeof supplyWindowSchema>;
 export type CreateScheduleInput = z.infer<typeof createScheduleSchema>;
 export type RescheduleScheduleInput = z.infer<typeof rescheduleScheduleSchema>;
 export type CancelScheduleInput = z.infer<typeof cancelScheduleSchema>;
 export type PlumberDispatchActionInput = z.infer<typeof plumberDispatchActionSchema>;
+

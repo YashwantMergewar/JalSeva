@@ -6,6 +6,7 @@ import {
   getPlumberDispatchByIdController,
   startPlumberDispatchController,
   completePlumberDispatchController,
+  getPlumberCalendarDatesController,
 } from "../controller/waterDispatch.controller.js";
 
 const waterDispatchRouter = Router();
@@ -14,8 +15,10 @@ const waterDispatchRouter = Router();
 waterDispatchRouter.use(authenticate, requirePlumber);
 
 waterDispatchRouter.get("/", listPlumberDispatchesController);
+waterDispatchRouter.get("/calendar/dates", getPlumberCalendarDatesController);
 waterDispatchRouter.get("/:dispatchId", getPlumberDispatchByIdController);
 waterDispatchRouter.patch("/:dispatchId/start", startPlumberDispatchController);
 waterDispatchRouter.patch("/:dispatchId/complete", completePlumberDispatchController);
 
 export { waterDispatchRouter };
+

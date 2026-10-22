@@ -3,13 +3,21 @@ import "../src/global.css";
 import { Redirect, Stack } from "expo-router";
 import * as ExpoSplashScreen from "expo-splash-screen";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, LogBox, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import SplashScreen from "./../src/screens/SplashScreen";
 
 import { AuthProvider, ToastProvider } from "../src/context";
 import { useAuth } from "../src/context/AuthContext";
 import { getHasSeenOnboarding } from "../src/utils/storage";
+
+// Suppress Expo dev-tooling infrastructure warnings that are irrelevant at runtime.
+// "Cannot connect to Expo CLI" fires when the physical device's Metro inspector
+// cannot reach the dev machine — it does not affect app functionality.
+LogBox.ignoreLogs([
+  "Cannot connect to Expo CLI",
+  "Remote debugger",
+]);
 
 ExpoSplashScreen.preventAutoHideAsync();
 

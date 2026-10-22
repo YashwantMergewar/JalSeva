@@ -81,35 +81,54 @@ export function formatTimeDisplay(date: Date): string {
   return formatMinutesTo12Hour(date.getHours() * 60 + date.getMinutes());
 }
 
+export function getIsoDateString(d: Date = new Date()): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function parseIsoDate(isoStr: string): Date {
+  const parts = isoStr.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (parts && parts[1] && parts[2] && parts[3]) {
+    return new Date(Date.UTC(parseInt(parts[1], 10), parseInt(parts[2], 10) - 1, parseInt(parts[3], 10)));
+  }
+  return new Date(isoStr);
+}
+
+
 /**
- * Calculates ScheduleStatus dynamically based on server time and configured window.
+ * Calculates ScheduleStatus dynamically based on server time, schedule configuration,
+ * and field dispatch confirmation.
  * Rules:
- * - CANCELLED schedules remain CANCELLED.
- * - Before start time: SCHEDULED
- * - At or after start time and before end time: ONGOING
- * - At or after end time: COMPLETED
+ * - CANCELLED schedules or cancelled dispatches remain CANCELLED.
+ * - If dispatch has been marked COMPLETED: COMPLETED
+ * - If dispatch has been started by plumber (DISPATCHED / IN_PROGRESS): ONGOING
+ * - If dispatch has NOT been started (PENDING or no action taken by plumber):
+ *   Remains SCHEDULED even if clock has passed startTime, because water valve is not open.
  */
 export function deriveScheduleStatus(
   currentStatus: "SCHEDULED" | "ONGOING" | "COMPLETED" | "CANCELLED",
   startTime: Date,
   endTime: Date,
-  now: Date = new Date()
+  now: Date = new Date(),
+  dispatchStatus?: string | null
 ): "SCHEDULED" | "ONGOING" | "COMPLETED" | "CANCELLED" {
-  if (currentStatus === "CANCELLED") {
+  if (currentStatus === "CANCELLED" || dispatchStatus === "CANCELLED") {
     return "CANCELLED";
   }
 
-  const currentMs = now.getTime();
-  const startMs = startTime.getTime();
-  const endMs = endTime.getTime();
-
-  if (currentMs < startMs) {
-    return "SCHEDULED";
+  // Field dispatch explicitly completed
+  if (dispatchStatus === "COMPLETED" || currentStatus === "COMPLETED") {
+    return "COMPLETED";
   }
 
-  if (currentMs >= startMs && currentMs < endMs) {
+  // Field dispatch started by Plumber (valve opened)
+  if (dispatchStatus === "DISPATCHED" || dispatchStatus === "IN_PROGRESS") {
     return "ONGOING";
   }
 
-  return "COMPLETED";
+  // Plumber has not yet confirmed/started the dispatch (PENDING or null).
+  // Status MUST NOT automatically flip to ONGOING without field confirmation.
+  return "SCHEDULED";
 }

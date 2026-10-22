@@ -9,7 +9,7 @@ import {
   Alert,
   Modal,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import {
   Megaphone,
@@ -36,6 +36,7 @@ import { subscribeToWaterEvents } from "../lib/socket";
 
 export default function WaterScheduleScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<"today" | "upcoming" | "weekly">("today");
   const [selectedWard, setSelectedWard] = useState<number | null>(null);
   const [showWardModal, setShowWardModal] = useState(false);
@@ -109,7 +110,10 @@ export default function WaterScheduleScreen() {
 
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, 16) + 80 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {/* ── Important Announcement Banner ── */}

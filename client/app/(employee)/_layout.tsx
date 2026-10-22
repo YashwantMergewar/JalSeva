@@ -13,7 +13,7 @@ import {
   CheckCircle,
 } from "lucide-react-native";
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../../src/context/AuthContext";
 
 /**
@@ -103,6 +103,10 @@ export default function EmployeeTabsLayout() {
     );
   }
 
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(insets.bottom, 8);
+  const tabHeight = 58 + bottomPadding;
+
   return (
     <Tabs
       screenOptions={{
@@ -110,11 +114,11 @@ export default function EmployeeTabsLayout() {
         tabBarActiveTintColor: "#0040a1",
         tabBarInactiveTintColor: "#64748b",
         tabBarStyle: {
-          height: 68,
+          height: tabHeight,
           borderTopWidth: 1,
           borderTopColor: "#e2e8f0",
           backgroundColor: "#ffffff",
-          paddingBottom: 8,
+          paddingBottom: bottomPadding,
           paddingTop: 6,
         },
         tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
