@@ -22,7 +22,10 @@ export default function WelcomeScreen({
   const compact = width < 420;
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
+    <SafeAreaView
+      style={styles.safeArea}
+      edges={["top", "left", "right", "bottom"]}
+    >
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.containerContent}
