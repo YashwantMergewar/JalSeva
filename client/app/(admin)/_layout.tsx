@@ -106,35 +106,35 @@ export default function AdminTabsLayout() {
       <Tabs.Screen
         name="add-employee"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />
       <Tabs.Screen
         name="review-employee"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />
       <Tabs.Screen
         name="employee-created"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />
       <Tabs.Screen
         name="activate-account"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />
       <Tabs.Screen
         name="activation-success"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />

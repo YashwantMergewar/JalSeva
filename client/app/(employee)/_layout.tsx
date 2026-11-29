@@ -26,6 +26,7 @@ export default function EmployeeTabsLayout() {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const router = useRouter();
   const segments = useSegments();
+  const insets = useSafeAreaInsets();
 
   if (isLoading) {
     return (
@@ -103,7 +104,6 @@ export default function EmployeeTabsLayout() {
     );
   }
 
-  const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(insets.bottom, 8);
   const tabHeight = 58 + bottomPadding;
 
@@ -221,43 +221,43 @@ export default function EmployeeTabsLayout() {
       {/* ── Sub-screens & Deep flows (hidden tab bar) ── */}
       <Tabs.Screen
         name="applications"
-        options={{ href: null, tabBarStyle: { display: "none" } }}
+        options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
       />
       <Tabs.Screen
         name="complaint-detail"
-        options={{ href: null, tabBarStyle: { display: "none" } }}
+        options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
       />
       <Tabs.Screen
         name="application-detail"
-        options={{ href: null, tabBarStyle: { display: "none" } }}
+        options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
       />
       <Tabs.Screen
         name="schedules"
-        options={{ href: null, tabBarStyle: { display: "none" } }}
+        options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
       />
       <Tabs.Screen
         name="schedule-detail"
-        options={{ href: null, tabBarStyle: { display: "none" } }}
+        options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
       />
       <Tabs.Screen
         name="field-report"
-        options={{ href: null, tabBarStyle: { display: "none" } }}
+        options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
       />
       <Tabs.Screen
         name="consumers"
-        options={{ href: null, tabBarStyle: { display: "none" } }}
+        options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
       />
       <Tabs.Screen
         name="consumer-detail"
-        options={{ href: null, tabBarStyle: { display: "none" } }}
+        options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
       />
       <Tabs.Screen
         name="notifications"
-        options={{ href: null, tabBarStyle: { display: "none" } }}
+        options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
       />
       <Tabs.Screen
         name="infrastructure"
-        options={{ href: null, tabBarStyle: { display: "none" } }}
+        options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
       />
     </Tabs>
   );

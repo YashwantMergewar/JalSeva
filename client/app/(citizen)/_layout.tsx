@@ -120,7 +120,7 @@ export default function CitizenTabsLayout() {
       <Tabs.Screen
         name="application-tracking"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />
@@ -128,7 +128,7 @@ export default function CitizenTabsLayout() {
       <Tabs.Screen
         name="new-connection"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />
@@ -136,7 +136,7 @@ export default function CitizenTabsLayout() {
       <Tabs.Screen
         name="my-connection"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />
@@ -144,7 +144,7 @@ export default function CitizenTabsLayout() {
       <Tabs.Screen
         name="submit-complaint"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />
@@ -152,7 +152,7 @@ export default function CitizenTabsLayout() {
       <Tabs.Screen
         name="complaint-details"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />
@@ -160,7 +160,7 @@ export default function CitizenTabsLayout() {
       <Tabs.Screen
         name="support"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />
@@ -168,7 +168,7 @@ export default function CitizenTabsLayout() {
       <Tabs.Screen
         name="notifications"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />
@@ -177,7 +177,7 @@ export default function CitizenTabsLayout() {
       <Tabs.Screen
         name="bills"
         options={{
-          href: null,
+          tabBarItemStyle: { display: "none" },
           tabBarStyle: { display: "none" },
         }}
       />

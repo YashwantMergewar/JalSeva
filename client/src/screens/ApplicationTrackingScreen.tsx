@@ -29,10 +29,6 @@ export default function ApplicationTrackingScreen() {
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancelling] = useState(false);
 
-  useEffect(() => {
-    loadApplication();
-  }, []);
-
   const loadApplication = async () => {
     try {
       const app = await connectionApplicationService.getApplication();
@@ -41,6 +37,10 @@ export default function ApplicationTrackingScreen() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    loadApplication();
+  }, []);
 
   const handleCancelApplication = () => {
     if (!application) return;

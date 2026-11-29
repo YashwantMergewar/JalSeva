@@ -63,7 +63,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="services" options={{ href: null }} />
       <Tabs.Screen name="bills" options={{ href: null }} />
       {/* Guest water-schedule flow – hidden from tab bar */}
-      <Tabs.Screen name="water-schedule" options={{ href: null }} />
+      <Tabs.Screen name="water-schedule" options={{ tabBarItemStyle: { display: "none" } }} />
     </Tabs>
   );
 }

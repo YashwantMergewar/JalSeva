@@ -32,7 +32,140 @@ import {
   Trash2,
 } from "lucide-react-native";
 import { useRouter } from "expo-router";
-import DateTimePicker, { type DateTimePickerChangeEvent } from "@expo/ui/community/datetime-picker";
+// @expo/ui DateTimePicker requires Jetpack Compose native module (unavailable in Expo Go).
+// Using a pure RN modal-based picker instead — zero extra dependencies.
+type DateTimePickerChangeEvent = { type: string };
+
+interface NativeDatePickerProps {
+  mode: "date" | "time";
+  value: Date;
+  accentColor?: string;
+  minimumDate?: Date;
+  onValueChange: (_event: DateTimePickerChangeEvent, selected: Date) => void;
+  onDismiss: () => void;
+}
+
+interface WheelRowProps {
+  label: string;
+  items: (number | string)[];
+  selected: number | string;
+  accent: string;
+  onSelect: (v: any) => void;
+  fmt?: (v: any) => string;
+}
+
+function WheelRow({ label, items, selected, accent, onSelect, fmt }: WheelRowProps) {
+  return (
+    <View style={{ flex: 1, alignItems: "center" }}>
+      <Text style={{ fontSize: 10, color: "#64748b", marginBottom: 4 }}>{label}</Text>
+      <ScrollView style={{ height: 180 }} showsVerticalScrollIndicator={false}>
+        {items.map((item) => (
+          <Pressable
+            key={String(item)}
+            onPress={() => onSelect(item)}
+            style={{
+              paddingVertical: 10,
+              paddingHorizontal: 8,
+              alignItems: "center",
+              borderRadius: 8,
+              backgroundColor: selected === item ? accent + "22" : "transparent",
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 16,
+                fontWeight: selected === item ? "700" : "400",
+                color: selected === item ? accent : "#374151",
+              }}
+            >
+              {fmt ? fmt(item) : String(item).padStart(2, "0")}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+function NativeDatePicker({ mode, value, accentColor = "#0040a1", minimumDate, onValueChange, onDismiss }: NativeDatePickerProps) {
+  const accent = accentColor;
+  // Build hour/minute/ampm wheels
+  const hours12 = Array.from({ length: 12 }, (_, i) => i + 1); // 1..12
+  const minutes = Array.from({ length: 60 }, (_, i) => i);     // 0..59
+  const amPmOpts = ["AM", "PM"];
+
+  const toH12 = (h24: number) => ({ h: h24 % 12 === 0 ? 12 : h24 % 12, ampm: h24 < 12 ? "AM" : "PM" });
+  const { h: initH, ampm: initAmpm } = toH12(value.getHours());
+  const initM = value.getMinutes();
+
+  // Date fields
+  const initYear = value.getFullYear();
+  const initMonth = value.getMonth(); // 0-based
+  const initDay = value.getDate();
+
+  const [selH, setSelH] = React.useState(initH);
+  const [selM, setSelM] = React.useState(initM);
+  const [selAmpm, setSelAmpm] = React.useState<"AM" | "PM">(initAmpm as "AM" | "PM");
+
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const years = Array.from({ length: 11 }, (_, i) => new Date().getFullYear() + i);
+  const daysInMonth = (y: number, m: number) => new Date(y, m + 1, 0).getDate();
+  const [selYear, setSelYear] = React.useState(initYear);
+  const [selMonth, setSelMonth] = React.useState(initMonth);
+  const [selDay, setSelDay] = React.useState(initDay);
+  const maxDay = daysInMonth(selYear, selMonth);
+  const days = Array.from({ length: maxDay }, (_, i) => i + 1);
+
+  const confirm = () => {
+    let result: Date;
+    if (mode === "time") {
+      result = new Date(value);
+      let h24 = selH % 12;
+      if (selAmpm === "PM") h24 += 12;
+      result.setHours(h24, selM, 0, 0);
+    } else {
+      result = new Date(selYear, selMonth, Math.min(selDay, maxDay), 0, 0, 0, 0);
+      if (minimumDate && result < minimumDate) result = new Date(minimumDate);
+    }
+    onValueChange({ type: "set" }, result);
+  };
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={() => { onDismiss(); }}>
+      <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center" }} onPress={onDismiss}>
+        <Pressable style={{ backgroundColor: "#fff", borderRadius: 20, padding: 20, width: 320, elevation: 8 }} onPress={() => {}}>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: "#0f172a", marginBottom: 12, textAlign: "center" }}>
+            {mode === "time" ? "Select Time" : "Select Date"}
+          </Text>
+          <View style={{ flexDirection: "row", gap: 4 }}>
+            {mode === "time" ? (
+              <>
+                <WheelRow label="HH" items={hours12} selected={selH} accent={accent} onSelect={setSelH} />
+                <WheelRow label="MM" items={minutes} selected={selM} accent={accent} onSelect={setSelM} />
+                <WheelRow label="AM/PM" items={amPmOpts} selected={selAmpm} accent={accent} onSelect={setSelAmpm} fmt={(v) => v} />
+              </>
+            ) : (
+              <>
+                <WheelRow label="Month" items={months} selected={months[selMonth]!} accent={accent} onSelect={(v) => setSelMonth(months.indexOf(v))} fmt={(v) => v} />
+                <WheelRow label="Day" items={days} selected={selDay} accent={accent} onSelect={setSelDay} />
+                <WheelRow label="Year" items={years} selected={selYear} accent={accent} onSelect={setSelYear} fmt={(v) => String(v)} />
+              </>
+            )}
+          </View>
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
+            <Pressable onPress={onDismiss} style={{ flex: 1, paddingVertical: 12, borderRadius: 10, borderWidth: 1, borderColor: "#e2e8f0", alignItems: "center" }}>
+              <Text style={{ color: "#64748b", fontWeight: "600" }}>Cancel</Text>
+            </Pressable>
+            <Pressable onPress={confirm} style={{ flex: 1, paddingVertical: 12, borderRadius: 10, backgroundColor: accent, alignItems: "center" }}>
+              <Text style={{ color: "#fff", fontWeight: "700" }}>Confirm</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+const DateTimePicker = NativeDatePicker;
 import {
   waterScheduleService,
   BackendScheduleItem,
@@ -1147,7 +1280,9 @@ export default function WaterScheduleManagementScreen() {
         visible={showReassignModal}
         transparent
         animationType="fade"
-        onRequestClose={() => !reassignSubmitting && setShowReassignModal(false)}
+        onRequestClose={() => {
+          if (!reassignSubmitting) setShowReassignModal(false);
+        }}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>

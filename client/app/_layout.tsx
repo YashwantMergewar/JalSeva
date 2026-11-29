@@ -1,8 +1,8 @@
 import "../src/global.css";
 
-import { Redirect, Stack } from "expo-router";
+import { Stack, useRouter, useSegments } from "expo-router";
 import * as ExpoSplashScreen from "expo-splash-screen";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, LogBox, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import SplashScreen from "./../src/screens/SplashScreen";
@@ -29,6 +29,9 @@ ExpoSplashScreen.preventAutoHideAsync();
 function RootNavigator() {
   const { isAuthenticated, isLoading, user } = useAuth();
   const [hasSeenOnboarding, setHasSeenOnboardingState] = useState<boolean | null>(null);
+  const router = useRouter();
+  const segments = useSegments();
+  const didRedirectGuestStart = useRef(false);
 
   useEffect(() => {
     let mounted = true;
@@ -49,6 +52,21 @@ function RootNavigator() {
     };
   }, []);
 
+  useEffect(() => {
+    if (isLoading || hasSeenOnboarding === null) return;
+
+    if (isAuthenticated) {
+      didRedirectGuestStart.current = false;
+      return;
+    }
+
+    const firstSegment = segments[0] as string | undefined;
+    if (!didRedirectGuestStart.current && (!firstSegment || firstSegment === "(tabs)")) {
+      didRedirectGuestStart.current = true;
+      router.replace(hasSeenOnboarding ? "/welcome" : "/onboarding");
+    }
+  }, [isLoading, hasSeenOnboarding, isAuthenticated, segments, router]);
+
   // While AuthContext is restoring the token from SecureStore or checking onboarding status, show a loader
   if (isLoading || hasSeenOnboarding === null) {
     return (
@@ -58,46 +76,36 @@ function RootNavigator() {
     );
   }
 
-  // ── Authenticated ──
-  if (isAuthenticated) {
-    const isEmployee = user?.userType === "EMPLOYEE";
-    const isAdmin = isEmployee && user.role?.name.trim().toUpperCase() === "ADMIN";
-    const initialRoute = isAdmin ? "(admin)" : isEmployee ? "(employee)" : "(citizen)";
-
-    return (
-      <Stack initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(admin)" options={{ href: isAdmin ? undefined : null } as any} />
-        <Stack.Screen name="(employee)" options={{ href: (isEmployee && !isAdmin) ? undefined : null } as any} />
-        <Stack.Screen name="(citizen)" options={{ href: !isEmployee ? undefined : null } as any} />
-        {/* Hide auth / guest screens from the stack */}
-        <Stack.Screen name="welcome" options={{ href: null } as any} />
-        <Stack.Screen name="login" options={{ href: null } as any} />
-        <Stack.Screen name="register" options={{ href: null } as any} />
-        <Stack.Screen name="registration-success" options={{ href: null } as any} />
-        <Stack.Screen name="onboarding" options={{ href: null } as any} />
-        <Stack.Screen name="(tabs)" options={{ href: null } as any} />
-      </Stack>
-    );
-  }
-
-  // ── Not authenticated: show public/guest screens ──
-  const initialRoute = hasSeenOnboarding ? "welcome" : "onboarding";
+  const isEmployee = user?.userType === "EMPLOYEE";
+  const isAdmin = isAuthenticated && isEmployee && user.role?.name.trim().toUpperCase() === "ADMIN";
+  const isStaff = isAuthenticated && isEmployee && !isAdmin;
+  const isCitizen = isAuthenticated && !isEmployee;
 
   return (
-    <Stack initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="onboarding" />
-      <Stack.Screen name="welcome" />
-      <Stack.Screen name="login" />
-      <Stack.Screen name="register" />
-      <Stack.Screen name="registration-success" />
-      <Stack.Screen name="(tabs)" />
-      {/* Activation screens — accessible without authentication via deep link */}
-      <Stack.Screen name="activate-account" />
-      <Stack.Screen name="activation-success" />
-      {/* Hide protected routes from the stack */}
-      <Stack.Screen name="(citizen)" options={{ href: null } as any} />
-      <Stack.Screen name="(admin)" options={{ href: null } as any} />
-      <Stack.Screen name="(employee)" options={{ href: null } as any} />
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={isAdmin}>
+        <Stack.Screen name="(admin)" />
+      </Stack.Protected>
+
+      <Stack.Protected guard={isStaff}>
+        <Stack.Screen name="(employee)" />
+      </Stack.Protected>
+
+      <Stack.Protected guard={isCitizen}>
+        <Stack.Screen name="(citizen)" />
+      </Stack.Protected>
+
+      <Stack.Protected guard={!isAuthenticated}>
+        <Stack.Screen name="onboarding" />
+        <Stack.Screen name="welcome" />
+        <Stack.Screen name="login" />
+        <Stack.Screen name="register" />
+        <Stack.Screen name="registration-success" />
+        <Stack.Screen name="(tabs)" />
+        {/* Activation screens — accessible without authentication via deep link */}
+        <Stack.Screen name="activate-account" />
+        <Stack.Screen name="activation-success" />
+      </Stack.Protected>
     </Stack>
   );
 }
