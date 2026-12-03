@@ -22,7 +22,6 @@ export default function CitizenProfileRoute() {
 
   const handleLogout = async () => {
     await logout();
-    router.replace("/welcome");
   };
 
   return (

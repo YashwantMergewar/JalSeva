@@ -96,8 +96,8 @@ function RootNavigator() {
       </Stack.Protected>
 
       <Stack.Protected guard={!isAuthenticated}>
-        <Stack.Screen name="onboarding" />
-        <Stack.Screen name="welcome" />
+        <Stack.Screen name={hasSeenOnboarding ? "welcome" : "onboarding"} />
+        <Stack.Screen name={hasSeenOnboarding ? "onboarding" : "welcome"} />
         <Stack.Screen name="login" />
         <Stack.Screen name="register" />
         <Stack.Screen name="registration-success" />

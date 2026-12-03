@@ -1,10 +1,12 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   Pressable,
+  ActivityIndicator,
+  RefreshControl,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -16,38 +18,77 @@ import {
   Gauge,
   FlaskConical,
   ChevronRight,
+  AlertTriangle,
 } from "lucide-react-native";
 import CitizenHeader from "../components/CitizenHeader";
+import {
+  complaintService,
+  type ComplaintCategoryItem,
+  type ComplaintItem,
+} from "../services/complaint.service";
+import { subscribeToComplaintEvents } from "../lib/socket";
+
+function getCategoryIcon(name: string) {
+  const lower = name.toLowerCase();
+  if (lower.includes("leakage")) return <Droplets size={24} color="#0056d2" strokeWidth={2.2} />;
+  if (lower.includes("dirty") || lower.includes("sewage"))
+    return <Waves size={24} color="#0056d2" strokeWidth={2.2} />;
+  if (lower.includes("pressure")) return <Gauge size={24} color="#0056d2" strokeWidth={2.2} />;
+  if (lower.includes("quality")) return <FlaskConical size={24} color="#0056d2" strokeWidth={2.2} />;
+  if (lower.includes("pump") || lower.includes("pipeline"))
+    return <Wrench size={24} color="#0056d2" strokeWidth={2.2} />;
+  return <AlertTriangle size={24} color="#0056d2" strokeWidth={2.2} />;
+}
+
+function formatStatusLabel(status: string): string {
+  return status.replace(/_/g, " ");
+}
+
+function isResolvedStatus(status: string): boolean {
+  return status === "RESOLVED" || status === "CLOSED";
+}
 
 export default function ComplaintsHomeScreen() {
   const router = useRouter();
 
-  // Mock complaints matching Screenshot 2
-  const [complaints] = useState([
-    {
-      id: "cmp-4432",
-      complaintNumber: "CMP-2023-8472",
-      category: "Pipeline Leakage",
-      date: "Oct 24, 2023",
-      status: "Pending Review",
-      statusType: "pending",
-      icon: "leakage",
-    },
-    {
-      id: "cmp-6190",
-      complaintNumber: "CMP-2023-6190",
-      category: "Pipeline Breakdown",
-      date: "Sep 15, 2023",
-      status: "Resolved",
-      statusType: "resolved",
-      icon: "breakdown",
-    },
-  ]);
+  const [categories, setCategories] = useState<ComplaintCategoryItem[]>([]);
+  const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const handleCategoryPress = (categoryName: string) => {
+  const loadData = useCallback(async () => {
+    try {
+      const [cats, listRes] = await Promise.all([
+        complaintService.getCategories("Water"),
+        complaintService.getMyComplaints({ limit: 10 }),
+      ]);
+      setCategories(cats);
+      setComplaints(listRes.complaints);
+    } catch (error) {
+      console.warn("[ComplaintsHomeScreen] Failed to load complaints:", error);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+    const unsubscribe = subscribeToComplaintEvents(() => {
+      loadData();
+    });
+    return unsubscribe;
+  }, [loadData]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    loadData();
+  };
+
+  const handleCategoryPress = (category: ComplaintCategoryItem) => {
     router.push({
       pathname: "/(citizen)/submit-complaint" as any,
-      params: { category: categoryName },
+      params: { categoryId: category.id, category: category.name },
     });
   };
 
@@ -59,8 +100,11 @@ export default function ComplaintsHomeScreen() {
         style={styles.container}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={["#0056d2"]} />
+        }
       >
-        {/* ── Report a Water Issue Hero Card (Screenshot 2 Match) ── */}
+        {/* ── Report a Water Issue Hero Card ── */}
         <View style={styles.heroCard}>
           <Text style={styles.heroTitle}>Report a Water Issue</Text>
           <Text style={styles.heroSubtitle}>
@@ -77,127 +121,98 @@ export default function ComplaintsHomeScreen() {
           </Pressable>
         </View>
 
-        {/* ── Common Complaints (2 Columns x 3 Rows) ── */}
+        {/* ── Common Complaints (Dynamic from API) ── */}
         <Text style={styles.sectionHeading}>Common Complaints</Text>
 
-        <View style={styles.categoriesGrid}>
-          {/* 1. Pipeline Breakdown */}
-          <Pressable
-            style={styles.categoryCard}
-            onPress={() => handleCategoryPress("Pipeline Breakdown")}
-            accessibilityRole="button"
-          >
-            <Wrench size={24} color="#0056d2" strokeWidth={2.2} />
-            <Text style={styles.categoryName}>Pipeline Breakdown</Text>
-          </Pressable>
+        {loading && categories.length === 0 ? (
+          <ActivityIndicator size="small" color="#0056d2" style={{ marginVertical: 20 }} />
+        ) : (
+          <View style={styles.categoriesGrid}>
+            {categories.map((cat) => (
+              <Pressable
+                key={cat.id}
+                style={styles.categoryCard}
+                onPress={() => handleCategoryPress(cat)}
+                accessibilityRole="button"
+              >
+                {getCategoryIcon(cat.name)}
+                <Text style={styles.categoryName}>{cat.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
 
-          {/* 2. Pump Breakdown */}
-          <Pressable
-            style={styles.categoryCard}
-            onPress={() => handleCategoryPress("Pump Breakdown")}
-            accessibilityRole="button"
-          >
-            <Wrench size={24} color="#0056d2" strokeWidth={2.2} />
-            <Text style={styles.categoryName}>Pump Breakdown</Text>
-          </Pressable>
-
-          {/* 3. Pipeline Leakage */}
-          <Pressable
-            style={styles.categoryCard}
-            onPress={() => handleCategoryPress("Pipeline Leakage")}
-            accessibilityRole="button"
-          >
-            <Droplets size={24} color="#0056d2" strokeWidth={2.2} />
-            <Text style={styles.categoryName}>Pipeline Leakage</Text>
-          </Pressable>
-
-          {/* 4. Dirty Water */}
-          <Pressable
-            style={styles.categoryCard}
-            onPress={() => handleCategoryPress("Dirty Water")}
-            accessibilityRole="button"
-          >
-            <Waves size={24} color="#0056d2" strokeWidth={2.2} />
-            <Text style={styles.categoryName}>Dirty Water</Text>
-          </Pressable>
-
-          {/* 5. Low Pressure */}
-          <Pressable
-            style={styles.categoryCard}
-            onPress={() => handleCategoryPress("Low Pressure")}
-            accessibilityRole="button"
-          >
-            <Gauge size={24} color="#0056d2" strokeWidth={2.2} />
-            <Text style={styles.categoryName}>Low Pressure</Text>
-          </Pressable>
-
-          {/* 6. Water Quality */}
-          <Pressable
-            style={styles.categoryCard}
-            onPress={() => handleCategoryPress("Water Quality")}
-            accessibilityRole="button"
-          >
-            <FlaskConical size={24} color="#0056d2" strokeWidth={2.2} />
-            <Text style={styles.categoryName}>Water Quality</Text>
-          </Pressable>
-        </View>
-
-        {/* ── My Recent Complaints (with View All) ── */}
+        {/* ── My Recent Complaints ── */}
         <View style={styles.recentHeaderRow}>
           <Text style={styles.sectionHeading}>My Recent Complaints</Text>
-          <Pressable onPress={() => {}}>
-            <Text style={styles.viewAllText}>View All</Text>
+          <Pressable onPress={handleRefresh}>
+            <Text style={styles.viewAllText}>Refresh</Text>
           </Pressable>
         </View>
 
-        {complaints.map((item) => (
-          <Pressable
-            key={item.id}
-            style={styles.complaintCard}
-            onPress={() =>
-              router.push({
-                pathname: "/(citizen)/complaint-details" as any,
-                params: { id: item.id },
-              })
-            }
-          >
-            <View style={styles.complaintLeftIconWrap}>
-              {item.icon === "leakage" ? (
-                <Droplets size={20} color="#0056d2" />
-              ) : (
-                <Wrench size={20} color="#0056d2" />
-              )}
-            </View>
-
+        {loading && complaints.length === 0 ? (
+          <ActivityIndicator size="small" color="#0056d2" style={{ marginVertical: 20 }} />
+        ) : complaints.length === 0 ? (
+          <View style={styles.complaintCard}>
             <View style={styles.complaintDetailsCol}>
-              <Text style={styles.complaintCategoryText}>{item.category}</Text>
+              <Text style={styles.complaintCategoryText}>No complaints submitted yet</Text>
               <Text style={styles.complaintSubText}>
-                {item.complaintNumber} • {item.date}
+                Tap "Report a Problem" above to lodge your first water complaint.
               </Text>
-              <View
-                style={[
-                  styles.statusBadgePill,
-                  item.statusType === "pending"
-                    ? styles.badgePending
-                    : styles.badgeResolved,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.statusBadgeText,
-                    item.statusType === "pending"
-                      ? styles.badgeTextPending
-                      : styles.badgeTextResolved,
-                  ]}
-                >
-                  {item.status}
-                </Text>
-              </View>
             </View>
+          </View>
+        ) : (
+          complaints.map((item) => {
+            const resolved = isResolvedStatus(item.status);
+            const dateStr = new Date(item.createdAt).toLocaleDateString("en-IN", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            });
+            return (
+              <Pressable
+                key={item.id}
+                style={styles.complaintCard}
+                onPress={() =>
+                  router.push({
+                    pathname: "/(citizen)/complaint-details" as any,
+                    params: { id: item.id },
+                  })
+                }
+              >
+                <View style={styles.complaintLeftIconWrap}>
+                  {getCategoryIcon(item.category?.name || "")}
+                </View>
 
-            <ChevronRight size={18} color="#475569" />
-          </Pressable>
-        ))}
+                <View style={styles.complaintDetailsCol}>
+                  <Text style={styles.complaintCategoryText}>
+                    {item.category?.name || "Water Issue"}
+                  </Text>
+                  <Text style={styles.complaintSubText}>
+                    {item.referenceNumber} • {dateStr}
+                  </Text>
+                  <View
+                    style={[
+                      styles.statusBadgePill,
+                      resolved ? styles.badgeResolved : styles.badgePending,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.statusBadgeText,
+                        resolved ? styles.badgeTextResolved : styles.badgeTextPending,
+                      ]}
+                    >
+                      {formatStatusLabel(item.status)}
+                    </Text>
+                  </View>
+                </View>
+
+                <ChevronRight size={18} color="#475569" />
+              </Pressable>
+            );
+          })
+        )}
 
         <View style={{ height: 32 }} />
       </ScrollView>

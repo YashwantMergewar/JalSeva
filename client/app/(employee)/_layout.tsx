@@ -109,6 +109,7 @@ export default function EmployeeTabsLayout() {
 
   return (
     <Tabs
+      backBehavior="history"
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: "#0040a1",

@@ -1,5 +1,6 @@
 import { io, Socket } from "socket.io-client";
 import { BASE_API_URL } from "../api/client";
+import { getStoredAccessToken } from "../utils/storage";
 
 // Extract origin for Socket.io (e.g., http://192.168.31.191:5000 from http://192.168.31.191:5000/api/v1)
 const SOCKET_SERVER_URL = BASE_API_URL.replace(/\/api\/v1\/?$/, "");
@@ -17,12 +18,20 @@ export function getSocket(): Socket {
       // React Native's XHR layer cannot reliably handle the polling → websocket
       // upgrade handshake; using websocket-only avoids the xhr poll error entirely.
       transports: ["websocket"],
-      autoConnect: true,
+      autoConnect: false,
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
       timeout: 20000,
+      auth: async (cb) => {
+        try {
+          const token = await getStoredAccessToken();
+          cb(token ? { token } : {});
+        } catch {
+          cb({});
+        }
+      },
     });
 
     socketInstance.on("connect", () => {
@@ -38,6 +47,8 @@ export function getSocket(): Socket {
     socketInstance.on("connect_error", (error) => {
       console.warn("[Socket.io Client] Connection error:", error.message);
     });
+
+    socketInstance.connect();
   }
 
   // If the singleton exists but is disconnected (e.g. app came back from background),
@@ -47,6 +58,18 @@ export function getSocket(): Socket {
   }
 
   return socketInstance;
+}
+
+/**
+ * Re-authenticates the socket connection (e.g. after login/logout)
+ */
+export function reconnectSocketWithAuth(): void {
+  if (socketInstance) {
+    socketInstance.disconnect();
+    socketInstance.connect();
+  } else {
+    getSocket();
+  }
 }
 
 /**
@@ -75,6 +98,15 @@ export type RealTimeScheduleEvent =
   | "waterSchedule:cancelled"
   | "waterDispatch:updated";
 
+export type RealTimeComplaintEvent =
+  | "complaint:created"
+  | "complaint:assigned"
+  | "complaint:statusChanged"
+  | "complaint:resolved"
+  | "complaint:rejected"
+  | "complaint:reportSubmitted"
+  | "complaint:deleted";
+
 /**
  * Subscribes to water schedule and dispatch updates.
  * Returns an unsubscribe callback for easy cleanup in useEffect.
@@ -99,5 +131,41 @@ export function subscribeToWaterEvents(
     socket.off("waterSchedule:updated", handleUpdated);
     socket.off("waterSchedule:cancelled", handleCancelled);
     socket.off("waterDispatch:updated", handleDispatch);
+  };
+}
+
+/**
+ * Subscribes to complaint real-time updates (authenticated rooms only).
+ * Returns an unsubscribe callback for easy cleanup in useEffect.
+ */
+export function subscribeToComplaintEvents(
+  callback: (event: RealTimeComplaintEvent, payload: any) => void
+): () => void {
+  const socket = getSocket();
+
+  const handleCreated = (payload: any) => callback("complaint:created", payload);
+  const handleAssigned = (payload: any) => callback("complaint:assigned", payload);
+  const handleStatusChanged = (payload: any) => callback("complaint:statusChanged", payload);
+  const handleResolved = (payload: any) => callback("complaint:resolved", payload);
+  const handleRejected = (payload: any) => callback("complaint:rejected", payload);
+  const handleReportSubmitted = (payload: any) => callback("complaint:reportSubmitted", payload);
+  const handleDeleted = (payload: any) => callback("complaint:deleted", payload);
+
+  socket.on("complaint:created", handleCreated);
+  socket.on("complaint:assigned", handleAssigned);
+  socket.on("complaint:statusChanged", handleStatusChanged);
+  socket.on("complaint:resolved", handleResolved);
+  socket.on("complaint:rejected", handleRejected);
+  socket.on("complaint:reportSubmitted", handleReportSubmitted);
+  socket.on("complaint:deleted", handleDeleted);
+
+  return () => {
+    socket.off("complaint:created", handleCreated);
+    socket.off("complaint:assigned", handleAssigned);
+    socket.off("complaint:statusChanged", handleStatusChanged);
+    socket.off("complaint:resolved", handleResolved);
+    socket.off("complaint:rejected", handleRejected);
+    socket.off("complaint:reportSubmitted", handleReportSubmitted);
+    socket.off("complaint:deleted", handleDeleted);
   };
 }

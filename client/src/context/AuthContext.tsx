@@ -108,14 +108,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const logout = async (): Promise<void> => {
-    setIsLoading(true);
     try {
       await logoutUser().catch(() => {});
     } finally {
       await clearStoredAuth();
       setAccessToken(null);
       setUser(null);
-      setIsLoading(false);
     }
   };
 

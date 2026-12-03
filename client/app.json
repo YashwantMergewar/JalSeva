@@ -21,7 +21,15 @@
           "backgroundColor": "#0D49A2"
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Jal Seva to access your photos to attach complaint evidence.",
+          "cameraPermission": "Allow Jal Seva to open the camera to capture complaint evidence.",
+          "microphonePermission": "Allow Jal Seva to access your microphone when recording complaint videos."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

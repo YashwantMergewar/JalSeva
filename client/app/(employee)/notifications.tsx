@@ -21,21 +21,30 @@ import {
 } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import {
-  employeeService,
-  EmployeeNotification,
-} from "../../src/services/employee.service";
+  complaintService,
+} from "../../src/services/complaint.service";
+import { subscribeToComplaintEvents } from "../../src/lib/socket";
+
+interface AppNotification {
+  id: string;
+  referenceId: string | null;
+  title: string;
+  message: string;
+  type: string;
+  isRead: boolean;
+  createdAt: string;
+}
 
 // ─── Notification Icon ────────────────────────────────────────────────────────
-function NotifIcon({ type }: { type: EmployeeNotification["type"] }) {
-  const config = {
-    schedule: { icon: Calendar, bg: "#dbeafe", color: "#1d4ed8" },
-    complaint: { icon: ClipboardList, bg: "#fee2e2", color: "#dc2626" },
-    application: { icon: FileText, bg: "#d1fae5", color: "#059669" },
-    task: { icon: CheckCircle2, bg: "#ede9fe", color: "#7c3aed" },
-    escalation: { icon: AlertTriangle, bg: "#fef9c3", color: "#d97706" },
-    report: { icon: FileText, bg: "#f0fdf4", color: "#16a34a" },
+function NotifIcon({ type }: { type: string }) {
+  const config: Record<string, { icon: typeof Bell; bg: string; color: string }> = {
+    SCHEDULE_UPDATE: { icon: Calendar, bg: "#dbeafe", color: "#1d4ed8" },
+    COMPLAINT_UPDATE: { icon: ClipboardList, bg: "#fee2e2", color: "#dc2626" },
+    ALERT: { icon: AlertTriangle, bg: "#fef9c3", color: "#d97706" },
+    WARNING: { icon: AlertTriangle, bg: "#fef9c3", color: "#d97706" },
+    INFO: { icon: CheckCircle2, bg: "#ede9fe", color: "#7c3aed" },
   };
-  const c = config[type] ?? config.complaint;
+  const c = config[type] ?? config.COMPLAINT_UPDATE;
   const Icon = c.icon;
   return (
     <View style={[ni.wrap, { backgroundColor: c.bg }]}>
@@ -56,43 +65,48 @@ const ni = StyleSheet.create({
 // ─── Main Screen ─────────────────────────────────────────────────────────────
 export default function EmployeeNotificationsScreen() {
   const router = useRouter();
-  const [notifications, setNotifications] = useState<EmployeeNotification[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    const data = await employeeService.getEmpNotifications();
-    setNotifications(data);
-    setLoading(false);
+    try {
+      const data = await complaintService.getMyNotifications();
+      setNotifications(data);
+    } catch (err) {
+      console.warn("[EmployeeNotificationsScreen] Failed to load notifications:", err);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    const unsubscribe = subscribeToComplaintEvents(() => {
+      load();
+    });
+    return unsubscribe;
+  }, [load]);
 
   const markRead = async (id: string) => {
-    await employeeService.markEmpNotificationRead(id);
+    await complaintService.markNotificationRead(id).catch(() => {});
     setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
     );
   };
 
   const markAllRead = async () => {
-    await employeeService.markAllEmpNotificationsRead();
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    await complaintService.markAllNotificationsRead().catch(() => {});
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
   };
 
-  const handleNotifPress = async (notif: EmployeeNotification) => {
+  const handleNotifPress = async (notif: AppNotification) => {
     await markRead(notif.id);
-    if (notif.linkType === "complaint" && notif.linkId) {
-      router.push({ pathname: "/(employee)/complaint-detail" as any, params: { id: notif.linkId } });
-    } else if (notif.linkType === "application" && notif.linkId) {
-      router.push({ pathname: "/(employee)/application-detail" as any, params: { id: notif.linkId } });
-    } else if (notif.linkType === "schedule") {
-      router.push("/(employee)/schedules" as any);
-    } else if (notif.linkType === "task") {
-      router.push("/(employee)/tasks" as any);
+    if (notif.referenceId) {
+      router.push({ pathname: "/(employee)/complaint-detail" as any, params: { id: notif.referenceId } });
     }
   };
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
@@ -129,62 +143,36 @@ export default function EmployeeNotificationsScreen() {
         </View>
       ) : (
         <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
-          {/* Today's notifications */}
-          {notifications.some((n) => n.date.includes("ago") || n.date === "Just now") && (
-            <Text style={styles.groupLabel}>Recent</Text>
-          )}
-          {notifications
-            .filter((n) => n.date.includes("ago") || n.date === "Just now")
-            .map((notif) => (
-              <Pressable
-                key={notif.id}
-                style={[styles.notifCard, !notif.read && styles.notifCardUnread]}
-                onPress={() => handleNotifPress(notif)}
-              >
-                {!notif.read && <View style={styles.unreadDot} />}
-                <NotifIcon type={notif.type} />
-                <View style={styles.notifContent}>
-                  <Text style={[styles.notifTitle, !notif.read && styles.notifTitleUnread]}>
-                    {notif.title}
+          <Text style={styles.groupLabel}>Notifications</Text>
+          {notifications.map((notif) => (
+            <Pressable
+              key={notif.id}
+              style={[styles.notifCard, !notif.isRead && styles.notifCardUnread]}
+              onPress={() => handleNotifPress(notif)}
+            >
+              {!notif.isRead && <View style={styles.unreadDot} />}
+              <NotifIcon type={notif.type} />
+              <View style={styles.notifContent}>
+                <Text style={[styles.notifTitle, !notif.isRead && styles.notifTitleUnread]}>
+                  {notif.title}
+                </Text>
+                <Text style={styles.notifMessage} numberOfLines={2}>
+                  {notif.message}
+                </Text>
+                <View style={styles.notifMeta}>
+                  <Clock size={11} color="#94a3b8" strokeWidth={2} />
+                  <Text style={styles.notifDate}>
+                    {new Date(notif.createdAt).toLocaleString("en-IN", {
+                      day: "2-digit",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
                   </Text>
-                  <Text style={styles.notifMessage} numberOfLines={2}>
-                    {notif.message}
-                  </Text>
-                  <View style={styles.notifMeta}>
-                    <Clock size={11} color="#94a3b8" strokeWidth={2} />
-                    <Text style={styles.notifDate}>{notif.date}</Text>
-                  </View>
                 </View>
-              </Pressable>
-            ))}
-
-          {notifications.some((n) => !n.date.includes("ago") && n.date !== "Just now") && (
-            <Text style={styles.groupLabel}>Earlier</Text>
-          )}
-          {notifications
-            .filter((n) => !n.date.includes("ago") && n.date !== "Just now")
-            .map((notif) => (
-              <Pressable
-                key={notif.id}
-                style={[styles.notifCard, !notif.read && styles.notifCardUnread]}
-                onPress={() => handleNotifPress(notif)}
-              >
-                {!notif.read && <View style={styles.unreadDot} />}
-                <NotifIcon type={notif.type} />
-                <View style={styles.notifContent}>
-                  <Text style={[styles.notifTitle, !notif.read && styles.notifTitleUnread]}>
-                    {notif.title}
-                  </Text>
-                  <Text style={styles.notifMessage} numberOfLines={2}>
-                    {notif.message}
-                  </Text>
-                  <View style={styles.notifMeta}>
-                    <Clock size={11} color="#94a3b8" strokeWidth={2} />
-                    <Text style={styles.notifDate}>{notif.date}</Text>
-                  </View>
-                </View>
-              </Pressable>
-            ))}
+              </View>
+            </Pressable>
+          ))}
           <View style={{ height: 32 }} />
         </ScrollView>
       )}

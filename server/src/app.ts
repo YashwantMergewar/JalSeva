@@ -10,6 +10,7 @@ import { activateAccountController, verifyTokenController } from './controller/e
 import { waterScheduleRouter } from './routes/waterSchedule.routes.js';
 import { publicRouter } from './routes/publicSchedule.routes.js';
 import { waterDispatchRouter } from './routes/waterDispatch.routes.js';
+import { complaintRouter } from './routes/complaint.routes.js';
 import { config, isProduction } from './config/env.js';
 
 const app = express()
@@ -22,8 +23,8 @@ app.use(cors({
   credentials: true
 }));
 
-app.use(express.json({limit: "16kb"}));
-app.use(express.urlencoded({extended: true, limit: "16kb"}));
+app.use(express.json({limit: "50mb"}));
+app.use(express.urlencoded({extended: true, limit: "50mb"}));
 app.use(express.static("public"));
 app.use(cookieParser());
 
@@ -50,12 +51,20 @@ app.use("/api/v1/wards", publicRouter);
 app.use("/api/v1/plumber/dispatches", waterDispatchRouter);
 app.use("/api/plumber/dispatches", waterDispatchRouter);
 
+// Complaint Management routes
+app.use("/api/v1/complaints", complaintRouter);
+
 
 const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     if (err instanceof ApiError) {
         return res.status(err.statusCode).json(
             ApiResponse.error(err.message, err.errors),
         );
+    }
+
+    if (err && typeof err === "object" && "name" in err && err.name === "MulterError") {
+        const message = err instanceof Error ? err.message : "File upload error";
+        return res.status(400).json(ApiResponse.error(message));
     }
     
     const message = err instanceof Error ? err.message : "Internal Server Error";

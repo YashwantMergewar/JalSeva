@@ -79,6 +79,41 @@ enum EntityType {
   ADDRESS
 }
 
+enum ComplaintAssignmentType {
+  INSPECTION
+  REPAIR
+}
+
+enum ComplaintAssignmentStatus {
+  ASSIGNED
+  ACCEPTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ComplaintEventType {
+  CREATED
+  ASSIGNED
+  ACCEPTED
+  IN_PROGRESS
+  INSPECTION_SUBMITTED
+  ENGINEER_INSTRUCTIONS
+  REPAIR_STARTED
+  REPAIR_COMPLETED
+  RESOLVED
+  REJECTED
+  REOPENED
+  CLOSED
+  NOTE_ADDED
+}
+
+enum ComplaintReportType {
+  INSPECTION
+  ENGINEER_INSTRUCTIONS
+  REPAIR_COMPLETION
+}
+
 model Role {
   id          String   @id @default(uuid())
   name        String
@@ -119,6 +154,8 @@ model User {
   refreshTokens            RefreshToken[]
   activationTokens         ActivationToken[]
   auditLogs                AuditLog[]
+  complaintEventsPerformed ComplaintEvent[]  @relation("ComplaintEventsPerformed")
+  complaintReportsCreated  ComplaintReport[] @relation("ComplaintReportsCreated")
 
   @@index([roleId])
   @@map("users")
@@ -195,6 +232,7 @@ model Ward {
   addresses          Address[]
   waterSchedules     WaterSchedule[]
   waterScheduleRules WaterScheduleRule[]
+  complaints         Complaint[]
 
   @@map("wards")
 }
@@ -331,39 +369,61 @@ model ComplaintCategory {
 }
 
 model Complaint {
-  id           String            @id @default(uuid())
-  categoryId   String
-  description  String
-  status       ComplaintStatus
-  priority     ComplaintPriority
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
-  resolvedAt   DateTime?
-  addressId    String
-  departmentId String
-  citizenId    String
+  id                    String            @id @default(uuid())
+  referenceNumber       String            @unique
+  categoryId            String
+  description           String
+  status                ComplaintStatus   @default(PENDING)
+  priority              ComplaintPriority @default(MEDIUM)
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+  resolvedAt            DateTime?
+  closedAt              DateTime?
+  resolutionDescription String?
+  rejectionReason       String?
+  addressId             String?
+  departmentId          String
+  citizenId             String
+  locationArea          String
+  locationPincode       String
+  locationLandmark      String?
+  locationLatitude      Float?
+  locationLongitude     Float?
+  wardId                String?
 
   category    ComplaintCategory     @relation(fields: [categoryId], references: [id])
-  address     Address               @relation(fields: [addressId], references: [id])
+  address     Address?              @relation(fields: [addressId], references: [id])
   department  Department            @relation(fields: [departmentId], references: [id])
   citizen     User                  @relation("ComplaintsByCitizen", fields: [citizenId], references: [id])
+  ward        Ward?                 @relation(fields: [wardId], references: [id])
   attachments ComplaintAttachment[]
   assignments ComplaintAssignment[]
+  events      ComplaintEvent[]
+  reports     ComplaintReport[]
 
   @@index([categoryId])
   @@index([addressId])
   @@index([departmentId])
   @@index([citizenId])
+  @@index([wardId])
+  @@index([status])
+  @@index([referenceNumber])
+  @@index([createdAt])
   @@map("complaints")
 }
 
 model ComplaintAttachment {
-  id          String   @id @default(uuid())
-  complaintId String
-  fileUrl     String
-  fileType    FileType
-  createdAt   DateTime @default(now())
-  uploadedBy  String
+  id               String   @id @default(uuid())
+  complaintId      String
+  fileUrl          String
+  fileType         FileType
+  publicId         String?
+  resourceType     String?
+  format           String?
+  bytes            Int?
+  originalFilename String?
+  createdAt        DateTime @default(now())
+  uploadedBy       String
 
   complaint Complaint @relation(fields: [complaintId], references: [id])
   uploader  User      @relation(fields: [uploadedBy], references: [id])
@@ -374,13 +434,18 @@ model ComplaintAttachment {
 }
 
 model ComplaintAssignment {
-  id           String    @id @default(uuid())
-  complaintId  String
-  assignedTo   String
-  assignedBy   String
-  assignedAt   DateTime  @default(now())
-  unassignedAt DateTime?
-  remarks      String?
+  id             String                    @id @default(uuid())
+  complaintId    String
+  assignedTo     String
+  assignedBy     String
+  assignmentType ComplaintAssignmentType   @default(INSPECTION)
+  status         ComplaintAssignmentStatus @default(ASSIGNED)
+  assignedAt     DateTime                  @default(now())
+  acceptedAt     DateTime?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  unassignedAt   DateTime?
+  remarks        String?
 
   complaint Complaint @relation(fields: [complaintId], references: [id])
   assignee  User      @relation("AssignedToUser", fields: [assignedTo], references: [id])
@@ -389,7 +454,51 @@ model ComplaintAssignment {
   @@index([complaintId])
   @@index([assignedTo])
   @@index([assignedBy])
+  @@index([status])
   @@map("complaint_assignments")
+}
+
+model ComplaintEvent {
+  id          String             @id @default(uuid())
+  complaintId String
+  eventType   ComplaintEventType
+  description String
+  metadata    Json?
+  performedBy String
+  createdAt   DateTime           @default(now())
+
+  complaint Complaint @relation(fields: [complaintId], references: [id])
+  performer User      @relation("ComplaintEventsPerformed", fields: [performedBy], references: [id])
+
+  @@index([complaintId])
+  @@index([performedBy])
+  @@index([createdAt])
+  @@map("complaint_events")
+}
+
+model ComplaintReport {
+  id          String              @id @default(uuid())
+  complaintId String
+  reportType  ComplaintReportType
+  content     String
+  metadata    Json?
+  createdBy   String
+  createdAt   DateTime            @default(now())
+
+  complaint Complaint @relation(fields: [complaintId], references: [id])
+  author    User      @relation("ComplaintReportsCreated", fields: [createdBy], references: [id])
+
+  @@index([complaintId])
+  @@index([createdBy])
+  @@map("complaint_reports")
+}
+
+model ComplaintReferenceCounter {
+  year       Int      @id
+  lastNumber Int      @default(0)
+  updatedAt  DateTime @updatedAt
+
+  @@map("complaint_reference_counters")
 }
 
 model Notification {

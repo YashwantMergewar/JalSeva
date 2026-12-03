@@ -11,6 +11,7 @@ import { View, StyleSheet } from "react-native";
 export default function AdminTabsLayout() {
   return (
     <Tabs
+      backBehavior="history"
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: "#0649aa",

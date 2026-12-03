@@ -18,25 +18,26 @@ import {
   Filter,
 } from "lucide-react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
+import { useAuth } from "../../src/context/AuthContext";
 import {
-  employeeService,
-  EmpComplaint,
-  ComplaintStatus,
-  ComplaintPriority,
-} from "../../src/services/employee.service";
+  complaintService,
+  type ComplaintItem,
+  type ComplaintStatus,
+  type ComplaintPriority,
+} from "../../src/services/complaint.service";
+import { subscribeToComplaintEvents } from "../../src/lib/socket";
 
-// ─── Priority Badge ───────────────────────────────────────────────────────────
 function PriorityBadge({ priority }: { priority: ComplaintPriority }) {
   const config: Record<
     ComplaintPriority,
     { bg: string; text: string; label: string }
   > = {
-    Low: { bg: "#dcfce7", text: "#166534", label: "Low Priority" },
-    Medium: { bg: "#fef9c3", text: "#854d0e", label: "Medium Priority" },
-    High: { bg: "#fee2e2", text: "#991b1b", label: "High Priority" },
-    Urgent: { bg: "#fee2e2", text: "#991b1b", label: "Urgent" },
+    LOW: { bg: "#dcfce7", text: "#166534", label: "Low Priority" },
+    MEDIUM: { bg: "#fef9c3", text: "#854d0e", label: "Medium Priority" },
+    HIGH: { bg: "#fee2e2", text: "#991b1b", label: "High Priority" },
+    URGENT: { bg: "#fee2e2", text: "#991b1b", label: "Urgent" },
   };
-  const c = config[priority] ?? config.Medium;
+  const c = config[priority] ?? config.MEDIUM;
   return (
     <View style={[badge.wrap, { backgroundColor: c.bg }]}>
       <Text style={[badge.text, { color: c.text }]}>{c.label}</Text>
@@ -49,21 +50,19 @@ const badge = StyleSheet.create({
   text: { fontSize: 11, fontWeight: "600" },
 });
 
-// ─── Status Chip ─────────────────────────────────────────────────────────────
 function StatusChip({ status }: { status: ComplaintStatus }) {
   const colors: Record<ComplaintStatus, { bg: string; text: string }> = {
-    Submitted: { bg: "#f1f5f9", text: "#475569" },
-    "Pending Review": { bg: "#fef9c3", text: "#854d0e" },
-    Assigned: { bg: "#dbeafe", text: "#1d4ed8" },
-    "In Progress": { bg: "#8df1e0", text: "#006b5f" },
-    Escalated: { bg: "#fee2e2", text: "#991b1b" },
-    Resolved: { bg: "#dcfce7", text: "#166534" },
-    Rejected: { bg: "#f1f5f9", text: "#475569" },
+    PENDING: { bg: "#fef9c3", text: "#854d0e" },
+    ASSIGNED: { bg: "#dbeafe", text: "#1d4ed8" },
+    IN_PROGRESS: { bg: "#8df1e0", text: "#006b5f" },
+    RESOLVED: { bg: "#dcfce7", text: "#166534" },
+    REJECTED: { bg: "#fee2e2", text: "#991b1b" },
+    CLOSED: { bg: "#f1f5f9", text: "#475569" },
   };
   const c = colors[status] ?? { bg: "#f1f5f9", text: "#475569" };
   return (
     <View style={[chip.wrap, { backgroundColor: c.bg }]}>
-      <Text style={[chip.text, { color: c.text }]}>{status}</Text>
+      <Text style={[chip.text, { color: c.text }]}>{status.replace(/_/g, " ")}</Text>
     </View>
   );
 }
@@ -73,55 +72,96 @@ const chip = StyleSheet.create({
   text: { fontSize: 11, fontWeight: "600" },
 });
 
-// ─── Left-side priority border color ─────────────────────────────────────────
 function priorityBorderColor(p: ComplaintPriority) {
-  if (p === "Urgent" || p === "High") return "#dc2626";
-  if (p === "Medium") return "#d97706";
+  if (p === "URGENT" || p === "HIGH") return "#dc2626";
+  if (p === "MEDIUM") return "#d97706";
   return "#16a34a";
 }
 
-// ─── Tab filters ─────────────────────────────────────────────────────────────
-const STATUS_TABS: Array<{ label: string; value: ComplaintStatus | "All" }> = [
-  { label: "All Complaints", value: "All" },
-  { label: "Pending", value: "Pending Review" },
-  { label: "Assigned", value: "Assigned" },
-  { label: "In Progress", value: "In Progress" },
-  { label: "Escalated", value: "Escalated" },
-  { label: "Resolved", value: "Resolved" },
+const STATUS_TABS: Array<{ label: string; value: ComplaintStatus | "ALL" }> = [
+  { label: "All Complaints", value: "ALL" },
+  { label: "Pending", value: "PENDING" },
+  { label: "Assigned", value: "ASSIGNED" },
+  { label: "In Progress", value: "IN_PROGRESS" },
+  { label: "Resolved", value: "RESOLVED" },
+  { label: "Rejected", value: "REJECTED" },
 ];
 
-// ─── Main Screen ─────────────────────────────────────────────────────────────
 export default function EmployeeComplaintsScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const params = useLocalSearchParams<{ filterStatus?: string }>();
 
-  const [activeTab, setActiveTab] = useState<ComplaintStatus | "All">(
-    (params.filterStatus as ComplaintStatus) || "All"
+  const roleName = user?.role?.name?.trim().toUpperCase() || "";
+  const isClerk = roleName === "JUNIOR_CLERK" || roleName === "SENIOR_CLERK";
+  const isEngineerOrAdmin = roleName === "ENGINEER" || roleName === "ADMIN";
+
+  const [activeTab, setActiveTab] = useState<ComplaintStatus | "ALL">(
+    (params.filterStatus as ComplaintStatus) || "ALL"
   );
   const [search, setSearch] = useState("");
-  const [complaints, setComplaints] = useState<EmpComplaint[]>([]);
+  const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadComplaints = useCallback(async () => {
     try {
-      const data = await employeeService.getComplaints({
-        status: activeTab !== "All" ? activeTab : undefined,
-        search: search.trim() || undefined,
-      });
-      setComplaints(data);
-    } catch {
+      const statusFilter = activeTab !== "ALL" ? activeTab : undefined;
+      const searchFilter = search.trim() || undefined;
+
+      if (isClerk) {
+        const res = await complaintService.getClerkComplaints({
+          status: statusFilter,
+          search: searchFilter,
+          limit: 50,
+        });
+        setComplaints(res.complaints);
+      } else if (isEngineerOrAdmin) {
+        const res = await complaintService.getEngineerComplaints({
+          status: statusFilter,
+          search: searchFilter,
+          limit: 50,
+        });
+        setComplaints(res.complaints);
+      } else {
+        const res = await complaintService.getAssignedComplaints({
+          status: statusFilter,
+          limit: 50,
+        });
+        const list = res.assignments
+          .map((a) => a.complaint)
+          .filter((c): c is ComplaintItem => Boolean(c));
+        setComplaints(
+          searchFilter
+            ? list.filter(
+                (c) =>
+                  c.referenceNumber.toLowerCase().includes(searchFilter.toLowerCase()) ||
+                  c.locationArea.toLowerCase().includes(searchFilter.toLowerCase()) ||
+                  c.category?.name?.toLowerCase().includes(searchFilter.toLowerCase())
+              )
+            : list
+        );
+      }
+    } catch (error) {
+      console.warn("[EmployeeComplaintsScreen] Failed to fetch complaints:", error);
       setComplaints([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [activeTab, search]);
+  }, [activeTab, search, isClerk, isEngineerOrAdmin]);
 
   useEffect(() => {
     setLoading(true);
-    const t = setTimeout(loadComplaints, 300);
+    const t = setTimeout(loadComplaints, 250);
     return () => clearTimeout(t);
+  }, [loadComplaints]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToComplaintEvents(() => {
+      loadComplaints();
+    });
+    return unsubscribe;
   }, [loadComplaints]);
 
   const onRefresh = () => {
@@ -133,7 +173,7 @@ export default function EmployeeComplaintsScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Municipal Services</Text>
+        <Text style={styles.headerTitle}>Water Department Complaints</Text>
         <Pressable
           onPress={() => router.push("/(employee)/notifications" as any)}
           style={styles.headerIcon}
@@ -148,7 +188,7 @@ export default function EmployeeComplaintsScreen() {
           <Search size={16} color="#94a3b8" strokeWidth={2} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search by ID, Area, or Type"
+            placeholder="Search by ID, Area, or Category"
             placeholderTextColor="#94a3b8"
             value={search}
             onChangeText={setSearch}
@@ -212,65 +252,82 @@ export default function EmployeeComplaintsScreen() {
               </Text>
             </View>
           ) : (
-            complaints.map((c) => (
-              <Pressable
-                key={c.id}
-                style={[
-                  styles.card,
-                  {
-                    borderLeftColor: priorityBorderColor(c.priority),
-                  },
-                ]}
-                onPress={() =>
-                  router.push({
-                    pathname: "/(employee)/complaint-detail" as any,
-                    params: { id: c.id },
-                  })
-                }
-              >
-                {/* Top row: ID + Priority */}
-                <View style={styles.cardTopRow}>
-                  <Text style={styles.cardId}>ID: #{c.complaintNumber}</Text>
-                  <PriorityBadge priority={c.priority} />
-                </View>
+            complaints.map((c) => {
+              const dateStr = new Date(c.createdAt).toLocaleString("en-IN", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              });
+              const locationStr = [
+                c.locationArea,
+                c.locationPincode ? `(${c.locationPincode})` : "",
+                c.ward ? `• Ward ${c.ward.wardNumber}` : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
 
-                {/* Type */}
-                <Text style={styles.cardType}>{c.type}</Text>
+              return (
+                <Pressable
+                  key={c.id}
+                  style={[
+                    styles.card,
+                    {
+                      borderLeftColor: priorityBorderColor(c.priority),
+                    },
+                  ]}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(employee)/complaint-detail" as any,
+                      params: { id: c.id },
+                    })
+                  }
+                >
+                  {/* Top row: ID + Priority */}
+                  <View style={styles.cardTopRow}>
+                    <Text style={styles.cardId}>#{c.referenceNumber}</Text>
+                    <PriorityBadge priority={c.priority} />
+                  </View>
 
-                {/* Location */}
-                <View style={styles.cardMeta}>
-                  <MapPin size={13} color="#94a3b8" strokeWidth={2} />
-                  <Text style={styles.cardMetaText} numberOfLines={1}>
-                    {c.location}
-                  </Text>
-                </View>
+                  {/* Category */}
+                  <Text style={styles.cardType}>{c.category?.name || "Water Issue"}</Text>
 
-                {/* Reported date */}
-                <View style={styles.cardMeta}>
-                  <Calendar size={13} color="#94a3b8" strokeWidth={2} />
-                  <Text style={styles.cardMetaText}>
-                    Reported: {c.reportedAt}
-                  </Text>
-                </View>
+                  {/* Location */}
+                  <View style={styles.cardMeta}>
+                    <MapPin size={13} color="#94a3b8" strokeWidth={2} />
+                    <Text style={styles.cardMetaText} numberOfLines={1}>
+                      {locationStr}
+                    </Text>
+                  </View>
 
-                {/* Bottom: Status + View Details */}
-                <View style={styles.cardBottom}>
-                  <StatusChip status={c.status} />
-                  <Pressable
-                    style={styles.viewDetailsBtn}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/(employee)/complaint-detail" as any,
-                        params: { id: c.id },
-                      })
-                    }
-                  >
-                    <Text style={styles.viewDetailsText}>View Details</Text>
-                    <ChevronRight size={13} color="#0040a1" strokeWidth={2} />
-                  </Pressable>
-                </View>
-              </Pressable>
-            ))
+                  {/* Reported date */}
+                  <View style={styles.cardMeta}>
+                    <Calendar size={13} color="#94a3b8" strokeWidth={2} />
+                    <Text style={styles.cardMetaText}>
+                      Reported: {dateStr}
+                    </Text>
+                  </View>
+
+                  {/* Bottom: Status + View Details */}
+                  <View style={styles.cardBottom}>
+                    <StatusChip status={c.status} />
+                    <Pressable
+                      style={styles.viewDetailsBtn}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/(employee)/complaint-detail" as any,
+                          params: { id: c.id },
+                        })
+                      }
+                    >
+                      <Text style={styles.viewDetailsText}>View Details</Text>
+                      <ChevronRight size={13} color="#0040a1" strokeWidth={2} />
+                    </Pressable>
+                  </View>
+                </Pressable>
+              );
+            })
           )}
           <View style={{ height: 24 }} />
         </ScrollView>
@@ -279,7 +336,6 @@ export default function EmployeeComplaintsScreen() {
   );
 }
 
-// ─── Styles ──────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#f8fafc" },
 

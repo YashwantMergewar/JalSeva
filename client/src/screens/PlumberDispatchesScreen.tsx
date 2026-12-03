@@ -23,7 +23,9 @@ import {
   Check,
   ChevronRight,
   Info,
+  Bell,
 } from "lucide-react-native";
+import { useRouter } from "expo-router";
 import { getApiErrorMessage } from "../api/client";
 import {
   PlumberDispatch,
@@ -33,6 +35,7 @@ import {
 import { subscribeToWaterEvents } from "../lib/socket";
 
 export default function PlumberDispatchesScreen() {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
 
   const [dispatches, setDispatches] = useState<PlumberDispatch[]>([]);
@@ -187,10 +190,29 @@ export default function PlumberDispatchesScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
       {/* Top Header */}
       <View style={styles.header}>
-        <Text style={styles.title}>Field Dispatches</Text>
-        <Text style={styles.subtitle}>
-          Assigned ward tasks • Confirmed explicitly by Plumber
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>Field Dispatches</Text>
+            <Text style={styles.subtitle}>
+              Assigned ward tasks • Confirmed explicitly by Plumber
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => router.push("/(employee)/notifications" as any)}
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              backgroundColor: "#eff6ff",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Notifications"
+          >
+            <Bell size={20} color="#0040a1" strokeWidth={2} />
+          </Pressable>
+        </View>
       </View>
 
       {/* ── Calendar Date Selector Strip ── */}
