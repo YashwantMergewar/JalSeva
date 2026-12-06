@@ -7,6 +7,9 @@ import { ApiResponse } from './utils/ApiResponse.js';
 import { userRouter } from './routes/user.routes.js';
 import { employeeRouter, activationLimiter, verifyTokenLimiter } from './routes/employee.routes.js';
 import { activateAccountController, verifyTokenController } from './controller/employee.controller.js';
+import { waterScheduleRouter } from './routes/waterSchedule.routes.js';
+import { publicRouter } from './routes/publicSchedule.routes.js';
+import { waterDispatchRouter } from './routes/waterDispatch.routes.js';
 import { config, isProduction } from './config/env.js';
 
 const app = express()
@@ -37,6 +40,15 @@ app.get("/api/v1/auth/verify-token", verifyTokenLimiter, verifyTokenController);
 
 app.use("/api/v1/users", userRouter);
 app.use("/api/v1/employees", employeeRouter);
+
+// Water Scheduling and Dispatch Management routes
+app.use("/api/v1/water-schedules", waterScheduleRouter);
+app.use("/api/water-schedules", waterScheduleRouter);
+app.use("/api/v1/public", publicRouter);
+app.use("/api/public", publicRouter);
+app.use("/api/v1/wards", publicRouter);
+app.use("/api/v1/plumber/dispatches", waterDispatchRouter);
+app.use("/api/plumber/dispatches", waterDispatchRouter);
 
 
 const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {

@@ -5,8 +5,13 @@ import {
   House,
   UserRound,
 } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(insets.bottom, 8);
+  const tabHeight = 58 + bottomPadding;
+
   return (
     <Tabs
       screenOptions={{
@@ -14,10 +19,12 @@ export default function TabsLayout() {
         tabBarActiveTintColor: "#0649aa",
         tabBarInactiveTintColor: "#222222",
         tabBarStyle: {
-          height: 72,
+          height: tabHeight,
           borderTopWidth: 1,
           borderTopColor: "#c3c6d6",
           backgroundColor: "#fff",
+          paddingBottom: bottomPadding,
+          paddingTop: 6,
         },
         tabBarLabelStyle: { fontSize: 11 },
       }}
@@ -55,6 +62,8 @@ export default function TabsLayout() {
       {/* citizen-only tabs – hidden from guest tab bar */}
       <Tabs.Screen name="services" options={{ href: null }} />
       <Tabs.Screen name="bills" options={{ href: null }} />
+      {/* Guest water-schedule flow – hidden from tab bar */}
+      <Tabs.Screen name="water-schedule" options={{ tabBarItemStyle: { display: "none" } }} />
     </Tabs>
   );
 }

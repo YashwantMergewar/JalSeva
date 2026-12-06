@@ -1,0 +1,444 @@
+import { apiClient, getApiErrorMessage } from "../api/client";
+import { API_ENDPOINTS } from "../api/endpoints";
+
+export interface DispatchInfo {
+  id: string | null;
+  dispatchStatus: "PENDING" | "DISPATCHED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+  statusLabel: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  remarks: string | null;
+  plumber: { id: string; fullname: string } | null;
+}
+
+export interface BackendScheduleItem {
+  id: string;
+  ruleId?: string | null;
+  wardId: string;
+  wardNumber: number | null;
+  wardName: string;
+  wardDescription: string | null;
+  scheduledDate: string;
+  startTimeRaw: string;
+  endTimeRaw: string;
+  startTime: string;
+  endTime: string;
+  duration: string;
+  durationMinutes: number;
+  status: "SCHEDULED" | "ONGOING" | "COMPLETED" | "CANCELLED";
+  isCancelled: boolean;
+  isRescheduled: boolean;
+  rescheduleReason: string | null;
+  originalStartTime: string | null;
+  originalEndTime: string | null;
+  dispatch: DispatchInfo;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PlumberDispatch {
+  id: string;
+  scheduleId: string;
+  dispatchStatus: "PENDING" | "DISPATCHED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+  statusLabel: string;
+  actualStartTime: string | null;
+  actualEndTime: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  remarks: string | null;
+  schedule: BackendScheduleItem;
+  plumber: { id: string; fullname: string; email: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WaterScheduleItem {
+  id: string;
+  wardNumber: number;
+  wardName: string;
+  areaName: string;
+  date: string;
+  dayOfWeek: string;
+  startTime: string;
+  endTime: string;
+  duration: string;
+  status: "Scheduled" | "Ongoing" | "Completed" | "Delayed" | "Cancelled" | "Upcoming";
+  dispatchStatus?: string;
+  dispatchStatusLabel?: string;
+  rescheduleReason?: string | null;
+  pressureLevel?: "Normal" | "High" | "Low";
+  isCitizenWard?: boolean;
+}
+
+export interface WaterAnnouncement {
+  id: string;
+  title: string;
+  description: string;
+  wardAffected?: string;
+  severity: "info" | "warning" | "urgent";
+  validUntil: string;
+  date: string;
+}
+
+// 15 Wards for the municipality
+export const MUNICIPAL_WARDS = [
+  { id: 1, name: "Ward 1 - Old City / Market" },
+  { id: 2, name: "Ward 2 - Gandhi Nagar" },
+  { id: 3, name: "Ward 3 - Shivaji Chowk" },
+  { id: 4, name: "Ward 4 - Sector 12, Phase 2" },
+  { id: 5, name: "Ward 5 - Sector 15, Vasant Vihar" },
+  { id: 6, name: "Ward 6 - Sector 4, Industrial Area" },
+  { id: 7, name: "Ward 7 - Sector 8, Civil Lines" },
+  { id: 8, name: "Ward 8 - Ram Nagar" },
+  { id: 9, name: "Ward 9 - Subhash Colony" },
+  { id: 10, name: "Ward 10 - Tilak Road" },
+  { id: 11, name: "Ward 11 - Green Park" },
+  { id: 12, name: "Ward 12 - Model Town" },
+  { id: 13, name: "Ward 13 - Station Road" },
+  { id: 14, name: "Ward 14 - Nehru Nagar" },
+  { id: 15, name: "Ward 15 - Bypass Extension" },
+];
+
+export const mockAnnouncement: WaterAnnouncement = {
+  id: "ann-01",
+  title: "Important Announcement",
+  description: "Scheduled maintenance on main line. Supply in Sector 4 will be delayed by 2 hours today.",
+  wardAffected: "Ward 6 / Sector 4",
+  severity: "urgent",
+  validUntil: "Today, 6:00 PM",
+  date: "Today",
+};
+
+export const mockServiceAnnouncement = {
+  title: "Service Announcement",
+  description: "Scheduled maintenance in Sector 4 on coming Sunday. Water supply may be affected between 10 AM and 2 PM.",
+  ward: "Sector 4",
+};
+
+export interface PlumberUser {
+  id: string;
+  fullname: string;
+  email: string;
+  employeeId?: string | null;
+  mobile_no?: string;
+}
+
+export const mockTodaySchedules: WaterScheduleItem[] = [];
+export const mockUpcomingSchedules: WaterScheduleItem[] = [];
+export const mockWeeklySchedules: any[] = [];
+
+/** Convert backend schedule item to frontend screen model */
+function mapBackendToScreenItem(item: BackendScheduleItem): WaterScheduleItem {
+  let mappedStatus: WaterScheduleItem["status"] = "Scheduled";
+  if (item.status === "ONGOING") mappedStatus = "Ongoing";
+  else if (item.status === "COMPLETED") mappedStatus = "Completed";
+  else if (item.status === "CANCELLED") mappedStatus = "Cancelled";
+  else if (item.isRescheduled) mappedStatus = "Delayed";
+
+  const dateObj = new Date(item.scheduledDate);
+  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const dayOfWeek = days[dateObj.getDay()] || "Today";
+
+  return {
+    id: item.id,
+    wardNumber: item.wardNumber ?? 1,
+    wardName: item.wardName,
+    areaName: item.wardDescription || item.wardName,
+    date: item.scheduledDate,
+    dayOfWeek,
+    startTime: item.startTime,
+    endTime: item.endTime,
+    duration: item.duration,
+    status: mappedStatus,
+    dispatchStatus: item.dispatch?.dispatchStatus,
+    dispatchStatusLabel: item.dispatch?.statusLabel,
+    rescheduleReason: item.rescheduleReason,
+    pressureLevel: "Normal",
+    isCitizenWard: false,
+  };
+}
+
+export interface CalendarOverviewDay {
+  dateKey: string;
+  dayLabel: string;
+  dateDisplay: string;
+  hasSchedule: boolean;
+  windowCount: number;
+  hasDisruption: boolean;
+}
+
+export interface PlumberCalendarDay {
+  dateKey: string;
+  dayLabel: string;
+  dateDisplay: string;
+  hasTasks: boolean;
+  taskCount: number;
+  hasPending: boolean;
+}
+
+export interface SupplyWindowPayload {
+  startTime: string;
+  endTime: string;
+  plumberId?: string;
+  remarks?: string;
+}
+
+export interface CreateSchedulePayload {
+  wardId: string;
+  startDate?: string;
+  scheduledDate?: string;
+  endDate?: string;
+  daysOfWeek?: number[];
+  windows?: SupplyWindowPayload[];
+  startTime?: string;
+  endTime?: string;
+  plumberId?: string;
+  defaultPlumberId?: string;
+  repeatDays?: number;
+  remarks?: string;
+}
+
+export const waterScheduleService = {
+  /**
+   * Fetch all 15 municipal wards
+   */
+  getWards: async (): Promise<any[]> => {
+    try {
+      const res = await apiClient.get<{ success: boolean; data: any[] }>(API_ENDPOINTS.PUBLIC.WARDS);
+      if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
+        return res.data.data.map((w) => ({
+          id: String(w.id ?? w.number ?? w.wardNumber),
+          code: `W-${String(w.number || w.wardNumber).padStart(2, "0")}`,
+          number: w.number || w.wardNumber,
+          name: w.name,
+          sectorName: w.sectorName || w.description || w.name,
+          fullName: w.fullName || w.description || `${w.name} - Municipal Ward`,
+        }));
+      }
+    } catch {
+      // Fallback
+    }
+    const { MUNICIPAL_WARDS: wards } = await import("../data/mockWards");
+    return wards;
+  },
+
+  /**
+   * Fetch all active Plumbers for Engineer assignment dropdown
+   */
+  getPlumbers: async (): Promise<PlumberUser[]> => {
+    try {
+      const res = await apiClient.get<{ success: boolean; data: PlumberUser[] }>(
+        `${API_ENDPOINTS.WATER_SCHEDULES.BASE}/plumbers`
+      );
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        return res.data.data;
+      }
+    } catch (err) {
+      console.warn("Failed to fetch plumbers list:", err);
+    }
+    return [];
+  },
+
+  /**
+   * Fetch schedules for today with real API calling
+   */
+  getTodaySchedules: async (wardNumber?: number): Promise<WaterScheduleItem[]> => {
+    try {
+      const url = wardNumber
+        ? `${API_ENDPOINTS.PUBLIC.SCHEDULES}?wardNumber=${wardNumber}`
+        : API_ENDPOINTS.PUBLIC.SCHEDULES;
+      const res = await apiClient.get<{ success: boolean; data: BackendScheduleItem[] }>(url);
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        return res.data.data.map(mapBackendToScreenItem);
+      }
+    } catch {
+      // Return empty list on network or server error, no dummy data
+    }
+    return [];
+  },
+
+  getCitizenActiveSchedule: async (): Promise<WaterScheduleItem | null> => {
+    try {
+      const res = await apiClient.get<{ success: boolean; data: BackendScheduleItem[] }>(
+        API_ENDPOINTS.PUBLIC.SCHEDULES
+      );
+      if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
+        return mapBackendToScreenItem(res.data.data[0]!);
+      }
+    } catch {
+      // Fallback
+    }
+    return null;
+  },
+
+  getUpcomingSchedules: async (): Promise<WaterScheduleItem[]> => {
+    try {
+      const res = await apiClient.get<{ success: boolean; data: BackendScheduleItem[] }>(
+        API_ENDPOINTS.PUBLIC.SCHEDULES
+      );
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        return res.data.data.map(mapBackendToScreenItem);
+      }
+    } catch {
+      // Fallback
+    }
+    return [];
+  },
+
+  getWeeklySchedules: async () => {
+    return Promise.resolve(mockWeeklySchedules);
+  },
+
+  getAnnouncement: async (): Promise<WaterAnnouncement> => {
+    return Promise.resolve(mockAnnouncement);
+  },
+
+  /**
+   * Fetch all backend schedule records (for Engineer & staff screens)
+   */
+  fetchSchedules: async (filters?: { wardId?: string; date?: string; status?: string }): Promise<BackendScheduleItem[]> => {
+    const params = new URLSearchParams();
+    if (filters?.wardId) params.append("wardId", filters.wardId);
+    if (filters?.date) params.append("date", filters.date);
+    if (filters?.status) params.append("status", filters.status);
+
+    const query = params.toString();
+    const url = query ? `${API_ENDPOINTS.WATER_SCHEDULES.BASE}?${query}` : API_ENDPOINTS.WATER_SCHEDULES.BASE;
+    const res = await apiClient.get<{ success: boolean; data: BackendScheduleItem[] }>(url);
+    return res.data?.data || [];
+  },
+
+  /**
+   * Fetch Calendar overview dates for Engineer/Citizen calendar bar
+   */
+  getCalendarOverview: async (filters?: { wardId?: string; startDate?: string; endDate?: string }): Promise<CalendarOverviewDay[]> => {
+    const params = new URLSearchParams();
+    if (filters?.wardId) params.append("wardId", filters.wardId);
+    if (filters?.startDate) params.append("startDate", filters.startDate);
+    if (filters?.endDate) params.append("endDate", filters.endDate);
+
+    const query = params.toString();
+    const url = query ? `${API_ENDPOINTS.WATER_SCHEDULES.CALENDAR}?${query}` : API_ENDPOINTS.WATER_SCHEDULES.CALENDAR;
+    const res = await apiClient.get<{ success: boolean; data: CalendarOverviewDay[] }>(url);
+    return res.data?.data || [];
+  },
+
+  /**
+   * Fetch single schedule by ID
+   */
+  fetchScheduleById: async (scheduleId: string): Promise<BackendScheduleItem> => {
+    const res = await apiClient.get<{ success: boolean; data: BackendScheduleItem }>(
+      API_ENDPOINTS.WATER_SCHEDULES.BY_ID(scheduleId)
+    );
+    return res.data.data;
+  },
+
+  /**
+   * Engineer creates a new schedule with multi-window support
+   */
+  createSchedule: async (payload: CreateSchedulePayload): Promise<BackendScheduleItem> => {
+    const res = await apiClient.post<{ success: boolean; data: BackendScheduleItem }>(
+      API_ENDPOINTS.WATER_SCHEDULES.BASE,
+      payload
+    );
+    return res.data.data;
+  },
+
+  /**
+   * Engineer reschedules a water window with mandatory reason
+   */
+  rescheduleSchedule: async (
+    scheduleId: string,
+    payload: {
+      newStartTime: string;
+      newEndTime: string;
+      reason: string;
+      newDate?: string;
+    }
+  ): Promise<BackendScheduleItem> => {
+    const res = await apiClient.patch<{ success: boolean; data: BackendScheduleItem }>(
+      API_ENDPOINTS.WATER_SCHEDULES.RESCHEDULE(scheduleId),
+      payload
+    );
+    return res.data.data;
+  },
+
+  /**
+   * Engineer cancels a schedule
+   */
+  cancelSchedule: async (
+    scheduleId: string,
+    payload: { reason?: string }
+  ): Promise<BackendScheduleItem> => {
+    const res = await apiClient.patch<{ success: boolean; data: BackendScheduleItem }>(
+      API_ENDPOINTS.WATER_SCHEDULES.CANCEL(scheduleId),
+      payload
+    );
+    return res.data.data;
+  },
+
+  /**
+   * Fetch dispatches for Plumber (filtered by assigned plumber in backend)
+   */
+  fetchPlumberDispatches: async (filters?: {
+    status?: string;
+    wardId?: string;
+    date?: string;
+    scope?: "today" | "upcoming" | "history" | "all";
+  }): Promise<PlumberDispatch[]> => {
+    const params = new URLSearchParams();
+    if (filters?.status) params.append("status", filters.status);
+    if (filters?.wardId) params.append("wardId", filters.wardId);
+    if (filters?.date) params.append("date", filters.date);
+    if (filters?.scope) params.append("scope", filters.scope);
+
+    const query = params.toString();
+    const url = query ? `${API_ENDPOINTS.PLUMBER.DISPATCHES}?${query}` : API_ENDPOINTS.PLUMBER.DISPATCHES;
+    const res = await apiClient.get<{ success: boolean; data: PlumberDispatch[] }>(url);
+    return res.data?.data || [];
+  },
+
+  /**
+   * Fetch Plumber calendar dates showing dates with assigned tasks
+   */
+  fetchPlumberCalendarDates: async (startDate?: string, endDate?: string): Promise<PlumberCalendarDay[]> => {
+    const params = new URLSearchParams();
+    if (startDate) params.append("startDate", startDate);
+    if (endDate) params.append("endDate", endDate);
+
+    const query = params.toString();
+    const url = query ? `${API_ENDPOINTS.PLUMBER.CALENDAR}?${query}` : API_ENDPOINTS.PLUMBER.CALENDAR;
+    const res = await apiClient.get<{ success: boolean; data: PlumberCalendarDay[] }>(url);
+    return res.data?.data || [];
+  },
+
+  /**
+   * Plumber starts dispatch
+   */
+  startDispatch: async (dispatchId: string, payload?: { remarks?: string }): Promise<PlumberDispatch> => {
+    const res = await apiClient.patch<{ success: boolean; data: PlumberDispatch }>(
+      API_ENDPOINTS.PLUMBER.START(dispatchId),
+      payload || {}
+    );
+    return res.data.data;
+  },
+
+  /**
+   * Plumber completes dispatch
+   */
+  completeDispatch: async (dispatchId: string, payload?: { remarks?: string }): Promise<PlumberDispatch> => {
+    const res = await apiClient.patch<{ success: boolean; data: PlumberDispatch }>(
+      API_ENDPOINTS.PLUMBER.COMPLETE(dispatchId),
+      payload || {}
+    );
+    return res.data.data;
+  },
+
+  /**
+   * Engineer reassigns the plumber on a recurring schedule rule
+   */
+  reassignRulePlumber: async (ruleId: string, plumberId: string): Promise<void> => {
+    await apiClient.patch(API_ENDPOINTS.WATER_SCHEDULES.REASSIGN_RULE(ruleId), { plumberId });
+  },
+};
+

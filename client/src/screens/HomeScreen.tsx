@@ -14,14 +14,18 @@ import { NavigationBar } from "expo-navigation-bar";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-type HomeScreenProps = { onLogin: () => void; onRegister?: () => void };
+type HomeScreenProps = {
+  onLogin: () => void;
+  onRegister?: () => void;
+  onWaterSchedule?: () => void;
+};
 
 const icon = (name: "drop" | "menu" | "home" | "login", color: string, size = 24) => {
   const Icon = name === "drop" ? Droplets : name === "menu" ? Menu : name === "home" ? House : LogIn;
   return <Icon color={color} size={size} strokeWidth={1.8} />;
 };
 
-export default function HomeScreen({ onLogin, onRegister }: HomeScreenProps) {
+export default function HomeScreen({ onLogin, onRegister, onWaterSchedule }: HomeScreenProps) {
   return (
     <SafeAreaView
       style={styles.container}
@@ -61,6 +65,7 @@ export default function HomeScreen({ onLogin, onRegister }: HomeScreenProps) {
           title="Water Schedule"
           body="Check supply timings for your sector and plan accordingly."
           action="View Timings  →"
+          onPress={onWaterSchedule}
         />
         <InfoCard
           color="#8df1e0"
@@ -123,16 +128,18 @@ function InfoCard({
   title,
   body,
   action,
+  onPress,
 }: {
   color: string;
   iconName: string;
   title: string;
   body: string;
   action: string;
+  onPress?: () => void;
 }) {
   const CardIcon = iconName === "calendar" ? CalendarDays : iconName === "building.2.fill" ? Building2 : iconName === "building.columns.fill" ? Landmark : Wrench;
   return (
-    <Pressable style={styles.infoCard}>
+    <Pressable style={styles.infoCard} onPress={onPress}>
       <View style={[styles.infoIcon, { backgroundColor: color }]}>
         <CardIcon color={color === "#8df1e0" ? "#006b5f" : "#ffffff"} size={18} strokeWidth={1.8} />
       </View>

@@ -11,8 +11,11 @@ export default function LoginRoute() {
       onBack={() => router.back()}
       onLogin={(loggedInUser) => {
         const u = loggedInUser || user;
-        if (u?.userType === "EMPLOYEE") {
+        const isAdmin = u?.userType === "EMPLOYEE" && u.role?.name.trim().toUpperCase() === "ADMIN";
+        if (isAdmin) {
           router.replace("/(admin)" as any);
+        } else if (u?.userType === "EMPLOYEE") {
+          router.replace("/(employee)" as any);
         } else {
           router.replace("/(citizen)" as any);
         }

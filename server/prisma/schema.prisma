@@ -73,6 +73,7 @@ enum EntityType {
   USER
   COMPLAINT
   WATER_SCHEDULE
+  WATER_SCHEDULE_RULE
   WATER_DISPATCH
   DEPARTMENT
   ADDRESS
@@ -109,7 +110,9 @@ model User {
   complaintsAssignedTo     ComplaintAssignment[]   @relation("AssignedToUser")
   complaintsAssignedBy     ComplaintAssignment[]   @relation("AssignedByUser")
   attachmentsUploaded      ComplaintAttachment[]
-  waterSchedulesCreated    WaterSchedule[]
+  waterSchedulesCreated    WaterSchedule[]         @relation("WaterSchedulesCreated")
+  createdScheduleRules     WaterScheduleRule[]     @relation("CreatedScheduleRules")
+  assignedScheduleRules    WaterScheduleRule[]     @relation("AssignedRulePlumber")
   waterDispatchesAsPlumber WaterDispatch[]         @relation("WaterDispatchesAsPlumber")
   scheduleChangesMade      ScheduleChangeHistory[]
   notifications            Notification[]
@@ -182,15 +185,16 @@ model EmployeeDepartment {
 }
 
 model Ward {
-  id             String          @id @default(uuid())
-  wardNumber     Int
-  name           String
-  description    String?
-  isActive       Boolean         @default(true)
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  addresses      Address[]
-  waterSchedules WaterSchedule[]
+  id                 String              @id @default(uuid())
+  wardNumber         Int
+  name               String
+  description        String?
+  isActive           Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  addresses          Address[]
+  waterSchedules     WaterSchedule[]
+  waterScheduleRules WaterScheduleRule[]
 
   @@map("wards")
 }
@@ -215,24 +219,56 @@ model Address {
   @@map("addresses")
 }
 
-model WaterSchedule {
-  id            String         @id @default(uuid())
-  wardId        String
-  scheduledDate DateTime       @db.Date
-  startTime     DateTime
-  endTime       DateTime
-  status        ScheduleStatus
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  createdBy     String
+model WaterScheduleRule {
+  id                 String    @id @default(uuid())
+  wardId             String
+  effectiveStartDate DateTime  @db.Date
+  effectiveEndDate   DateTime? @db.Date
+  daysOfWeek         Int[]     @default([0, 1, 2, 3, 4, 5, 6])
+  startTime          String
+  endTime            String
+  assignedPlumberId  String?
+  remarks            String?
+  isActive           Boolean   @default(true)
+  createdBy          String
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  ward    Ward @relation(fields: [wardId], references: [id])
-  creator User @relation(fields: [createdBy], references: [id])
+  ward            Ward            @relation(fields: [wardId], references: [id])
+  creator         User            @relation("CreatedScheduleRules", fields: [createdBy], references: [id])
+  assignedPlumber User?           @relation("AssignedRulePlumber", fields: [assignedPlumberId], references: [id])
+  occurrences     WaterSchedule[]
+
+  @@index([wardId])
+  @@index([assignedPlumberId])
+  @@index([createdBy])
+  @@map("water_schedule_rules")
+}
+
+model WaterSchedule {
+  id             String         @id @default(uuid())
+  wardId         String
+  ruleId         String?
+  scheduledDate  DateTime       @db.Date
+  startTime      DateTime
+  endTime        DateTime
+  status         ScheduleStatus
+  isOverride     Boolean        @default(false)
+  overrideReason String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  createdBy      String
+
+  ward    Ward               @relation(fields: [wardId], references: [id])
+  creator User               @relation("WaterSchedulesCreated", fields: [createdBy], references: [id])
+  rule    WaterScheduleRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
 
   changeHistory ScheduleChangeHistory[]
   dispatches    WaterDispatch[]
 
   @@index([wardId])
+  @@index([ruleId])
+  @@index([scheduledDate])
   @@index([createdBy])
   @@map("water_schedules")
 }
@@ -264,14 +300,14 @@ model WaterDispatch {
   actualStartTime DateTime?
   actualEndTime   DateTime?
   remarks         String?
-  tartedAt        DateTime?
+  startedAt       DateTime?      
   completedAt     DateTime?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
-  plumberId       String
+  plumberId       String?
 
   schedule WaterSchedule @relation(fields: [scheduleId], references: [id])
-  plumber  User          @relation("WaterDispatchesAsPlumber", fields: [plumberId], references: [id])
+  plumber  User?         @relation("WaterDispatchesAsPlumber", fields: [plumberId], references: [id])
 
   @@index([scheduleId])
   @@index([plumberId])

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcrypt";
 import { prisma } from "../config/db.js";
+import type { Prisma } from "../generated/prisma/client.js";
 import { ApiError } from "../utils/ApiError.js";
 import type { CreateEmployeeInput } from "../utils/validations/employeeValidation.js";
 import { UserType } from "../generated/prisma/enums.js";
@@ -22,24 +23,38 @@ const publicUserSelect = {
 
 /** Generate a sequential employee ID like EMP-0001 */
 const generateEmployeeId = async (): Promise<string> => {
-    const latest = await prisma.user.findFirst({
+    const employees = await prisma.user.findMany({
         where: {
             userType: UserType.EMPLOYEE,
             employeeId: { not: null },
         },
-        orderBy: { createdAt: "desc" },
         select: { employeeId: true },
     });
 
-    let nextNum = 1;
-    if (latest?.employeeId) {
-        const match = latest.employeeId.match(/EMP-(\d+)/);
-        if (match && match[1]) {
-            nextNum = parseInt(match[1], 10) + 1;
+    const highestNum = employees.reduce((highest, employee) => {
+        const match = employee.employeeId?.match(/^EMP-(\d+)$/);
+        if (!match?.[1]) {
+            return highest;
         }
+        return Math.max(highest, Number(match[1]));
+    }, 0);
+
+    return `EMP-${String(highestNum + 1).padStart(4, "0")}`;
+};
+
+const isEmployeeIdConflict = (error: unknown): boolean => {
+    if (typeof error !== "object" || error === null || !("code" in error) || error.code !== "P2002") {
+        return false;
     }
 
-    return `EMP-${String(nextNum).padStart(4, "0")}`;
+    if (!("meta" in error) || typeof error.meta !== "object" || error.meta === null || !("target" in error.meta)) {
+        return false;
+    }
+
+    const target = error.meta.target;
+    return Array.isArray(target)
+        ? target.includes("employeeId")
+        : typeof target === "string" && target.includes("employeeId");
 };
 
 /** Generate a cryptographically secure activation token */
@@ -48,6 +63,10 @@ const generateRawToken = (): string => crypto.randomBytes(32).toString("hex");
 /** Hash an activation token for storage (SHA-256) */
 const hashActivationToken = (token: string): string =>
     crypto.createHash("sha256").update(token).digest("hex");
+
+const logEmployeeServiceResponse = (operation: string, response: unknown) => {
+    console.info(`[Employee Service] ${operation} response:`, response);
+};
 
 export const createEmployee = async (data: CreateEmployeeInput) => {
     // Check for conflicts
@@ -59,8 +78,8 @@ export const createEmployee = async (data: CreateEmployeeInput) => {
     });
 
     if (existing) {
-        const field = existing.email === data.email ? "Email" : "Mobile number";
-        throw new ApiError(409, `${field} is already registered`);
+        const field = existing.email === data.email ? "Email address" : "Mobile number";
+        throw new ApiError(409, `${field} is already registered for an existing employee.`);
     }
 
     // Validate role exists
@@ -69,7 +88,7 @@ export const createEmployee = async (data: CreateEmployeeInput) => {
         select: { id: true, name: true },
     });
     if (!role) {
-        throw new ApiError(404, "Role not found");
+        throw new ApiError(404, "Selected role does not exist. Please refresh and select a valid role.");
     }
 
     // Validate department exists
@@ -78,56 +97,73 @@ export const createEmployee = async (data: CreateEmployeeInput) => {
         select: { id: true, name: true },
     });
     if (!department) {
-        throw new ApiError(404, "Department not found");
+        throw new ApiError(404, "Selected department does not exist. Please refresh and select a valid department.");
     }
 
-    const employeeId = await generateEmployeeId();
     const rawToken = generateRawToken();
     const tokenHash = hashActivationToken(rawToken);
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
 
-    // Create employee + department assignment + activation token in a single transaction
-    const employee = await prisma.$transaction(async (tx) => {
-        const newUser = await tx.user.create({
-            data: {
-                fullname: data.fullname,
-                email: data.email,
-                mobile_no: data.mobile_no,
-                // Placeholder: employee sets their own password via activation link
-                password_hash: await bcrypt.hash(`pending:${Date.now()}`, 12),
-                userType: UserType.EMPLOYEE,
-                roleId: data.roleId,
-                employeeId,
-                isActive: false,
-            },
-            select: publicUserSelect,
-        });
+    let employeeId = "";
+    let employee: Prisma.UserGetPayload<{ select: typeof publicUserSelect }> | undefined;
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+        employeeId = await generateEmployeeId();
+        try {
+            // Create employee + department assignment + activation token atomically.
+            employee = await prisma.$transaction(async (tx) => {
+                const newUser = await tx.user.create({
+                    data: {
+                        fullname: data.fullname,
+                        email: data.email,
+                        mobile_no: data.mobile_no,
+                        // Placeholder: employee sets their own password via activation link
+                        password_hash: await bcrypt.hash(`pending:${Date.now()}`, 12),
+                        userType: UserType.EMPLOYEE,
+                        roleId: data.roleId,
+                        employeeId,
+                        isActive: false,
+                    },
+                    select: publicUserSelect,
+                });
 
-        await tx.employeeDepartment.create({
-            data: {
-                employeeId: newUser.id,
-                departmentId: data.departmentId,
-                isActive: true,
-            },
-        });
+                await tx.employeeDepartment.create({
+                    data: {
+                        employeeId: newUser.id,
+                        departmentId: data.departmentId,
+                        isActive: true,
+                    },
+                });
 
-        await tx.activationToken.create({
-            data: {
-                userId: newUser.id,
-                tokenHash,
-                expiresAt,
-            },
-        });
+                await tx.activationToken.create({
+                    data: {
+                        userId: newUser.id,
+                        tokenHash,
+                        expiresAt,
+                    },
+                });
 
-        return newUser;
-    });
+                return newUser;
+            });
+            break;
+        } catch (error) {
+            if (!isEmployeeIdConflict(error)) {
+                throw error;
+            }
+            console.warn(`[Employee Service] Employee ID ${employeeId} already exists; retrying (${attempt}/5).`);
+        }
+    }
+
+    if (!employee) {
+        throw new ApiError(409, "Could not generate a unique employee ID. Please try again.");
+    }
 
     // Build activation URL — uses the app's deep link scheme or frontend URL
     const frontendBase = config.FRONTEND_URL || "jalseva://";
+    console.log("FRONTEND_URL", frontendBase);
     const activationUrl = frontendBase.startsWith("http")
         ? `${frontendBase}/activate-account?token=${rawToken}`
         : `${frontendBase}activate-account?token=${rawToken}`;
-
+    console.log("activationUrl", activationUrl);
     // Send email asynchronously; don't block or roll back employee creation if email fails
     let emailSent = false;
     try {
@@ -145,13 +181,26 @@ export const createEmployee = async (data: CreateEmployeeInput) => {
         console.error("[Email] Failed to send activation email:", emailError);
     }
 
-    return {
+    const response = {
         employee,
         department,
         role,
         activationUrl,
         emailSent,
     };
+    logEmployeeServiceResponse("createEmployee", {
+        employeeUserId: employee.id,
+        employeeId: employee.employeeId,
+        userType: employee.userType,
+        assignedRoleId: employee.roleId,
+        requestedRoleId: data.roleId,
+        roleName: role.name,
+        departmentId: data.departmentId,
+        departmentName: department.name,
+        isActive: employee.isActive,
+        emailSent,
+    });
+    return response;
 };
 
 export const resendInvitation = async (employeeUserId: string) => {
@@ -230,7 +279,12 @@ export const resendInvitation = async (employeeUserId: string) => {
         console.error("[Email] Failed to resend activation email:", emailError);
     }
 
-    return { emailSent, activationUrl };
+    const response = { emailSent, activationUrl };
+    logEmployeeServiceResponse("resendInvitation", {
+        employeeUserId,
+        emailSent,
+    });
+    return response;
 };
 
 export const activateAccount = async (rawToken: string, newPassword: string) => {
@@ -318,13 +372,19 @@ export const activateAccount = async (rawToken: string, newPassword: string) => 
         });
     });
 
-    return {
+    const response = {
         employeeId: record.user.employeeId,
         fullname: record.user.fullname,
         email: record.user.email,
         role: record.user.role,
         department: record.user.employeeDepartment[0]?.department ?? null,
     };
+    logEmployeeServiceResponse("activateAccount", {
+        employeeId: response.employeeId,
+        roleName: response.role?.name ?? null,
+        departmentName: response.department?.name ?? null,
+    });
+    return response;
 };
 
 export const verifyActivationToken = async (rawToken: string) => {
@@ -372,13 +432,20 @@ export const verifyActivationToken = async (rawToken: string) => {
         throw new ApiError(400, "This account is already activated");
     }
 
-    return {
+    const response = {
         employeeId: record.user.employeeId,
         fullname: record.user.fullname,
         role: record.user.role,
         department: record.user.employeeDepartment[0]?.department ?? null,
         expiresAt: record.expiresAt,
     };
+    logEmployeeServiceResponse("verifyActivationToken", {
+        employeeId: response.employeeId,
+        roleName: response.role?.name ?? null,
+        departmentName: response.department?.name ?? null,
+        expiresAt: response.expiresAt,
+    });
+    return response;
 };
 
 export const listEmployees = async () => {
@@ -404,6 +471,15 @@ export const listEmployees = async () => {
         orderBy: { createdAt: "desc" },
     });
 
+    logEmployeeServiceResponse("listEmployees", {
+        count: employees.length,
+        employees: employees.map((employee) => ({
+            id: employee.id,
+            employeeId: employee.employeeId,
+            roleName: employee.role?.name ?? null,
+            isActive: employee.isActive,
+        })),
+    });
     return employees;
 };
 
@@ -427,20 +503,31 @@ export const getEmployeeById = async (id: string) => {
         throw new ApiError(404, "Employee not found");
     }
 
+    logEmployeeServiceResponse("getEmployeeById", {
+        id: employee.id,
+        employeeId: employee.employeeId,
+        userType: employee.userType,
+        roleName: employee.role?.name ?? null,
+        isActive: employee.isActive,
+    });
     return employee;
 };
 
 export const getRoles = async () => {
-    return prisma.role.findMany({
+    const roles = await prisma.role.findMany({
         select: { id: true, name: true, description: true },
         orderBy: { name: "asc" },
     });
+    logEmployeeServiceResponse("getRoles", roles);
+    return roles;
 };
 
 export const getDepartments = async () => {
-    return prisma.department.findMany({
+    const departments = await prisma.department.findMany({
         where: { isActive: true },
         select: { id: true, name: true, description: true },
         orderBy: { name: "asc" },
     });
+    logEmployeeServiceResponse("getDepartments", departments);
+    return departments;
 };

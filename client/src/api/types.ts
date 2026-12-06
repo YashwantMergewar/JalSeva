@@ -12,6 +12,7 @@ export interface User {
   mobile_no: string;
   userType: "CITIZEN" | "EMPLOYEE";
   roleId: string | null;
+  role?: { name: string } | null;
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;
