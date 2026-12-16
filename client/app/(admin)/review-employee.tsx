@@ -117,7 +117,7 @@ export default function ReviewEmployeeScreen() {
   const initial = user?.fullname?.charAt(0).toUpperCase() ?? "A";
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
+    <SafeAreaView style={styles.safe} edges={["top", "right", "bottom", "left"]}>
       {/* Top Header */}
       <View style={styles.header}>
         <Pressable

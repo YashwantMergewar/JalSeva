@@ -97,7 +97,7 @@ export default function EmployeeCreatedScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
+    <SafeAreaView style={styles.safe} edges={["top", "right", "bottom", "left"]}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}

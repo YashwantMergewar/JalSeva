@@ -28,6 +28,7 @@ import {
 } from "../services/complaint.service";
 import { subscribeToComplaintEvents } from "../lib/socket";
 import { getApiErrorMessage } from "../api/client";
+import ComplaintEvidenceViewer from "../components/ComplaintEvidenceViewer";
 
 function formatEventTitle(eventType: string): string {
   switch (eventType) {
@@ -214,6 +215,14 @@ export default function ComplaintDetailsScreen() {
           </Text>
         </View>
 
+        <View style={styles.evidenceCard}>
+          <Text style={styles.evidenceHeading}>Complaint Evidence</Text>
+          <ComplaintEvidenceViewer attachments={complaint.attachments || []} />
+          <Text style={styles.evidenceNote}>
+            Evidence stays attached to this complaint and is available to view here.
+          </Text>
+        </View>
+
         {/* ── Tracking Progress Section (Dynamic from Backend Events) ── */}
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>Tracking Progress</Text>
@@ -385,6 +394,24 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.03,
     shadowRadius: 6,
     elevation: 1,
+  },
+  evidenceCard: {
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 24,
+  },
+  evidenceHeading: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#0f172a",
+  },
+  evidenceNote: {
+    color: "#64748b",
+    fontSize: 12,
+    marginTop: 8,
   },
   summaryTopRow: {
     flexDirection: "row",

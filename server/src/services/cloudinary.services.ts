@@ -40,25 +40,6 @@ export async function uploadToCloudinary(
       },
       (error, result) => {
         if (error || !result) {
-          const errObj = error as unknown as Record<string, unknown> | undefined;
-          const responseObj = errObj?.response as Record<string, unknown> | undefined;
-          const headers = (errObj?.headers ?? responseObj?.headers) as Record<string, unknown> | undefined;
-          const xCldError = headers?.["x-cld-error"] ?? headers?.["X-Cld-Error"];
-          const responseBody = errObj?.body ?? responseObj?.body ?? errObj?.error;
-
-          console.error("[Cloudinary] Upload stream error:", {
-            message: error?.message,
-            http_code: error?.http_code,
-            name: error?.name,
-            xCldError,
-            responseBody,
-            folder,
-            resourceType,
-            mimetype,
-            bytes: fileBuffer.length,
-            cloudName: cloudinary.config().cloud_name,
-            serverTimeUtc: new Date().toISOString(),
-          });
           return reject(error || new Error("Upload failed"));
         }
         resolve({

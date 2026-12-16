@@ -22,6 +22,7 @@ import { UserType } from "../generated/prisma/enums.js";
 
 const publicUserSelect = {
     id: true,
+    employeeId: true,
     fullname: true,
     email: true,
     mobile_no: true,

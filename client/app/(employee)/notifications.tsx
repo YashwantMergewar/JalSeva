@@ -23,7 +23,7 @@ import { useRouter } from "expo-router";
 import {
   complaintService,
 } from "../../src/services/complaint.service";
-import { subscribeToComplaintEvents } from "../../src/lib/socket";
+import { subscribeToComplaintEvents, subscribeToWaterEvents } from "../../src/lib/socket";
 
 interface AppNotification {
   id: string;
@@ -84,7 +84,13 @@ export default function EmployeeNotificationsScreen() {
     const unsubscribe = subscribeToComplaintEvents(() => {
       load();
     });
-    return unsubscribe;
+    const unsubscribeWater = subscribeToWaterEvents(() => {
+      load();
+    });
+    return () => {
+      unsubscribe();
+      unsubscribeWater();
+    };
   }, [load]);
 
   const markRead = async (id: string) => {
@@ -101,8 +107,10 @@ export default function EmployeeNotificationsScreen() {
 
   const handleNotifPress = async (notif: AppNotification) => {
     await markRead(notif.id);
-    if (notif.referenceId) {
+    if (notif.referenceId && notif.type !== "SCHEDULE_UPDATE") {
       router.push({ pathname: "/(employee)/complaint-detail" as any, params: { id: notif.referenceId } });
+    } else if (notif.type === "SCHEDULE_UPDATE") {
+      router.push("/(employee)" as any);
     }
   };
 

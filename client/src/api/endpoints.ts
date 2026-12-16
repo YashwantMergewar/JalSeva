@@ -6,6 +6,7 @@ export const API_ENDPOINTS = {
     LOGOUT: "/users/logout",
     LOGOUT_ALL: "/users/logout-all",
     ME: "/users/me",
+    PUSH_TOKEN: "/users/push-token",
   },
   WATER_SCHEDULES: {
     BASE: "/water-schedules",

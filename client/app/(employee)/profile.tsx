@@ -23,7 +23,7 @@ import {
   Edit3,
 } from "lucide-react-native";
 import { useAuth } from "../../src/context/AuthContext";
-import { useRouter } from "expo-router";
+import { useRouter, useTheme } from "expo-router";
 
 // ─── Info Row ─────────────────────────────────────────────────────────────────
 function ProfileInfoRow({
@@ -85,7 +85,7 @@ export default function EmployeeProfileScreen() {
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 
   const initial = user?.fullname?.charAt(0).toUpperCase() ?? "E";
-  const employeeId = "EMP-0007"; // Would come from employee profile API
+  // const employeeId = "EMP-0007"; // Would come from employee profile API
   const department = "Water Department";
   const role = user?.role?.name
     .trim()
@@ -160,7 +160,7 @@ export default function EmployeeProfileScreen() {
           <ProfileInfoRow
             icon={<IdCard size={16} color="#0040a1" strokeWidth={2} />}
             label="Employee ID"
-            value={employeeId}
+            value={user?.employeeId ?? "—"}
           />
           <View style={styles.divider} />
           <ProfileInfoRow

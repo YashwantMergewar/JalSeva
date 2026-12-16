@@ -9,6 +9,7 @@ import {
   parseTimeToMinutes,
 } from "../utils/dateTime.js";
 import { emitRealTimeEvent } from "../config/socket.js";
+import { sendPushNotificationToUser } from "./pushNotification.services.js";
 import type {
   CreateScheduleInput,
   RescheduleScheduleInput,
@@ -396,6 +397,25 @@ export async function createWaterScheduleService(
       plumber: null,
     },
   };
+
+  // A schedule is a field task. Persist an alert for every plumber selected by
+  // the engineer, even when the first occurrence is in the future.
+  const selectedPlumberIds = [...new Set(windows.map((window) => window.plumberId).filter(Boolean))] as string[];
+  await prisma.notification.createMany({
+    data: selectedPlumberIds.map((userId) => ({
+      userId,
+      referenceId: primaryOccurrence.id,
+      title: "Water Dispatch Assigned",
+      message: `You have been assigned a water dispatch for ${ward.name} starting ${startDateStr}.`,
+      type: "SCHEDULE_UPDATE",
+    })),
+  });
+  await Promise.all(selectedPlumberIds.map((userId) => sendPushNotificationToUser(
+    userId,
+    "Water Dispatch Assigned",
+    `You have been assigned a water dispatch for ${ward.name} starting ${startDateStr}.`,
+    { route: "/(employee)" }
+  )));
 
   // Broadcast real-time update
   emitRealTimeEvent("waterSchedule:created", primaryOccurrence, ward.id);
@@ -1103,6 +1123,22 @@ export async function reassignRulePlumberService(
       });
     }
   });
+
+  await prisma.notification.create({
+    data: {
+      userId: newPlumberId,
+      referenceId: schedule?.id ?? rule?.id ?? null,
+      title: "Water Dispatch Assigned",
+      message: `You have been assigned a water dispatch for ${wardName}.`,
+      type: "SCHEDULE_UPDATE",
+    },
+  });
+  await sendPushNotificationToUser(
+    newPlumberId,
+    "Water Dispatch Assigned",
+    `You have been assigned a water dispatch for ${wardName}.`,
+    { route: "/(employee)" }
+  );
 
   const result = {
     ruleId: rule?.id ?? null,

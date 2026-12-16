@@ -38,7 +38,7 @@ interface EvidenceFile {
   isVideo: boolean;
 }
 
-const MAX_FILES = 5;
+const MAX_EVIDENCE_FILES = 5;
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
 
 function inferMimeType(asset: ImagePicker.ImagePickerAsset): string {
@@ -124,10 +124,17 @@ export default function SubmitComplaintScreen() {
   }, [loadCategories]);
 
   const appendAssets = (assets: ImagePicker.ImagePickerAsset[]) => {
-    const remainingSlots = MAX_FILES - evidenceList.length;
+    const remainingSlots = MAX_EVIDENCE_FILES - evidenceList.length;
     if (remainingSlots <= 0) {
-      Alert.alert("Limit Reached", `You can attach up to ${MAX_FILES} evidence files.`);
+      Alert.alert("Limit Reached", `You can attach up to ${MAX_EVIDENCE_FILES} evidence files.`);
       return;
+    }
+
+    if (assets.length > remainingSlots) {
+      Alert.alert(
+        "Upload Limit",
+        `You can attach up to ${MAX_EVIDENCE_FILES} files per complaint. Only the first ${remainingSlots} selected file(s) will be added.`
+      );
     }
 
     const nextFiles: EvidenceFile[] = [];
@@ -192,7 +199,7 @@ export default function SubmitComplaintScreen() {
         return;
       }
 
-      const remainingSlots = MAX_FILES - evidenceList.length;
+      const remainingSlots = MAX_EVIDENCE_FILES - evidenceList.length;
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images", "videos"],
         allowsMultipleSelection: remainingSlots > 1,
@@ -209,8 +216,8 @@ export default function SubmitComplaintScreen() {
   };
 
   const handleAddEvidence = () => {
-    if (evidenceList.length >= MAX_FILES) {
-      Alert.alert("Limit Reached", `You can attach up to ${MAX_FILES} evidence files.`);
+    if (evidenceList.length >= MAX_EVIDENCE_FILES) {
+      Alert.alert("Limit Reached", `You can attach up to ${MAX_EVIDENCE_FILES} evidence files.`);
       return;
     }
     setShowEvidenceModal(true);
@@ -398,7 +405,9 @@ export default function SubmitComplaintScreen() {
             <Text style={styles.uploadLinkText}>
               Tap to upload photos or videos
             </Text>
-            <Text style={styles.uploadLimitText}>Max size: 10MB</Text>
+            <Text style={styles.uploadLimitText}>
+              {evidenceList.length}/{MAX_EVIDENCE_FILES} attached - Up to 10MB each
+            </Text>
           </Pressable>
 
           {/* Attached Files List */}

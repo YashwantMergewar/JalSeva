@@ -95,8 +95,13 @@ export default function AddEmployeeScreen() {
           apiGetDepartments(),
         ]);
         if (rRes.status === "fulfilled" && rRes.value.success && rRes.value.data?.length) {
-          setRoles(rRes.value.data);
-          setSelectedRole(rRes.value.data[0]);
+          const assignableRoles = rRes.value.data.filter(
+            (role) => role.name.trim().toLowerCase() !== "admin",
+          );
+          if (assignableRoles.length) {
+            setRoles(assignableRoles);
+            setSelectedRole(assignableRoles[0]);
+          }
         }
         if (dRes.status === "fulfilled" && dRes.value.success && dRes.value.data?.length) {
           setDepartments(dRes.value.data);
@@ -169,7 +174,7 @@ export default function AddEmployeeScreen() {
   const initial = user?.fullname?.charAt(0).toUpperCase() ?? "A";
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
+    <SafeAreaView style={styles.safe} edges={["top", "right", "bottom", "left"]}>
       {/* Top Header */}
       <View style={styles.header}>
         <Pressable

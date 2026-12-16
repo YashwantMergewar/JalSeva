@@ -6,6 +6,7 @@ import {
   Briefcase,
   UserRound,
   Wrench,
+  Bell,
   ShieldAlert,
   ArrowRight,
   LogOut,
@@ -43,7 +44,10 @@ export default function EmployeeTabsLayout() {
   const currentRoute = segments[segments.length - 1];
   const plumberCanAccessRoute =
     currentRoute === "(employee)" ||
-    currentRoute === "profile";
+    currentRoute === "profile" ||
+    currentRoute === "tasks" ||
+    currentRoute === "notifications" ||
+    currentRoute === "complaint-detail";
 
   if (isAuthenticated && isPlumber && !plumberCanAccessRoute) {
     return <Redirect href="/(employee)" />;
@@ -189,10 +193,30 @@ export default function EmployeeTabsLayout() {
         name="tasks"
         options={{
           title: "Tasks",
-          href: isPlumber ? null : undefined,
+          href: undefined,
           tabBarIcon: ({ color, focused }) => (
             <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
               <Briefcase
+                color={focused ? "#0040a1" : color}
+                size={22}
+                strokeWidth={focused ? 2.2 : 1.8}
+              />
+            </View>
+          ),
+        }}
+      />
+
+      <Tabs.Screen
+        name="notifications"
+        options={{
+          title: "Notifications",
+          // Plumbers need a dedicated task-notification tab. Engineers use the
+          // bell in their dashboard, so this route stays available but hidden
+          // from their bottom navigation.
+          href: isPlumber ? undefined : null,
+          tabBarIcon: ({ color, focused }) => (
+            <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
+              <Bell
                 color={focused ? "#0040a1" : color}
                 size={22}
                 strokeWidth={focused ? 2.2 : 1.8}
@@ -250,10 +274,6 @@ export default function EmployeeTabsLayout() {
       />
       <Tabs.Screen
         name="consumer-detail"
-        options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
-      />
-      <Tabs.Screen
-        name="notifications"
         options={{ tabBarItemStyle: { display: "none" }, tabBarStyle: { display: "none" } }}
       />
       <Tabs.Screen

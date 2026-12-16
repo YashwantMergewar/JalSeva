@@ -9,7 +9,6 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
-  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -35,6 +34,7 @@ import {
 } from "../../src/services/complaint.service";
 import { getApiErrorMessage } from "../../src/api/client";
 import { subscribeToComplaintEvents } from "../../src/lib/socket";
+import ComplaintEvidenceViewer from "../../src/components/ComplaintEvidenceViewer";
 
 function StatusBadge({ status }: { status: ComplaintStatus }) {
   const config: Record<ComplaintStatus, { bg: string; text: string }> = {
@@ -142,12 +142,13 @@ function AssignModal({
 }) {
   const [assignmentType, setAssignmentType] = useState<"INSPECTION" | "REPAIR">("INSPECTION");
   const [remarks, setRemarks] = useState("");
+  const plumbers = staff.filter((member) => member.roleName.toUpperCase() === "PLUMBER");
 
   return (
     <Modal visible={visible} transparent animationType="slide">
       <View style={modal.overlay}>
         <View style={[modal.sheet, { maxHeight: "82%" }]}>
-          <Text style={modal.title}>Assign Department Staff</Text>
+          <Text style={modal.title}>Assign Plumber</Text>
 
           <Text style={modal.label}>Assignment Type</Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
@@ -181,16 +182,16 @@ function AssignModal({
             onChangeText={setRemarks}
           />
 
-          <Text style={modal.label}>Select Staff Member</Text>
+          <Text style={modal.label}>Select Plumber</Text>
           {loadingStaff ? (
             <ActivityIndicator size="small" color="#0040a1" style={{ marginVertical: 16 }} />
-          ) : staff.length === 0 ? (
+          ) : plumbers.length === 0 ? (
             <Text style={{ color: "#64748b", paddingVertical: 12 }}>
-              No active employees found in your department.
+              No active plumbers found in your department.
             </Text>
           ) : (
             <ScrollView style={{ maxHeight: 260 }}>
-              {staff.map((s) => (
+              {plumbers.map((s) => (
                 <Pressable
                   key={s.id}
                   style={modal.staffRow}
@@ -373,7 +374,8 @@ export default function ComplaintDetailScreen() {
   const isEngineer = roleName === "ENGINEER";
   const isAdmin = roleName === "ADMIN";
   const canManageAssignments = isClerk || isAdmin;
-  const canResolveOrReject = isClerk || isEngineer || isAdmin;
+  // Engineers may add technical instructions, but only clerks can close a complaint.
+  const canResolveOrReject = isClerk;
 
   const [complaint, setComplaint] = useState<ComplaintItem | null>(null);
   const [staff, setStaff] = useState<DepartmentStaffMember[]>([]);
@@ -616,28 +618,7 @@ export default function ComplaintDetailScreen() {
           title="Complaint Description & Evidence"
         >
           <Text style={styles.description}>{complaint.description}</Text>
-          <View style={styles.evidenceSection}>
-            <Text style={styles.evidenceLabel}>Attached Evidence</Text>
-            {complaint.attachments && complaint.attachments.length > 0 ? (
-              <View style={styles.evidenceRow}>
-                {complaint.attachments.map((att) =>
-                  att.fileType === "IMAGE" ? (
-                    <Image
-                      key={att.id}
-                      source={{ uri: att.fileUrl }}
-                      style={styles.evidenceImage}
-                    />
-                  ) : (
-                    <View key={att.id} style={styles.evidencePlaceholder}>
-                      <Text style={styles.evidencePlaceholderText}>{att.fileType}</Text>
-                    </View>
-                  )
-                )}
-              </View>
-            ) : (
-              <Text style={styles.noEvidence}>No files attached by citizen.</Text>
-            )}
-          </View>
+          <ComplaintEvidenceViewer attachments={complaint.attachments || []} />
         </SectionCard>
 
         {/* Location */}
@@ -931,27 +912,6 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     marginBottom: 12,
   },
-  evidenceSection: { gap: 6 },
-  evidenceLabel: { fontSize: 12, fontWeight: "600", color: "#64748b" },
-  evidenceRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
-  evidenceImage: {
-    width: 88,
-    height: 88,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-  },
-  evidencePlaceholder: {
-    width: 88,
-    height: 88,
-    borderRadius: 8,
-    backgroundColor: "#f1f5f9",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-  },
-  evidencePlaceholderText: { fontSize: 11, color: "#64748b", fontWeight: "600" },
   noEvidence: { fontSize: 13, color: "#94a3b8" },
 
   assignedRow: {

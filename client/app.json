@@ -8,7 +8,11 @@
     "userInterfaceStyle": "automatic",
     "ios": {},
     "android": {
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
+      "package": "com.anonymous.jalseva"
     },
     "web": {
       "output": "static"
@@ -22,6 +26,13 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#0040A1",
+          "defaultChannel": "task-alerts"
+        }
+      ],
       [
         "expo-image-picker",
         {

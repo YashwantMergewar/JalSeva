@@ -7,8 +7,13 @@ import {
   Settings,
 } from "lucide-react-native";
 import { View, StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function AdminTabsLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(insets.bottom, 8);
+  const tabHeight = 58 + bottomPadding;
+
   return (
     <Tabs
       backBehavior="history"
@@ -17,11 +22,11 @@ export default function AdminTabsLayout() {
         tabBarActiveTintColor: "#0649aa",
         tabBarInactiveTintColor: "#64748b",
         tabBarStyle: {
-          height: 64,
+          height: tabHeight,
           borderTopWidth: 1,
           borderTopColor: "#e2e8f0",
           backgroundColor: "#ffffff",
-          paddingBottom: 6,
+          paddingBottom: bottomPadding,
           paddingTop: 6,
         },
         tabBarLabelStyle: { fontSize: 10, fontWeight: "700" },

@@ -4,6 +4,7 @@ import {
   logoutAllController,
   logoutController,
   meController,
+  registerPushTokenController,
   refreshController,
   registerCitizen,
 } from "../controller/user.controller.js";
@@ -17,5 +18,6 @@ userRouter.route("/refresh").post(refreshController);
 userRouter.route("/logout").post(authenticateForLogout, logoutController);
 userRouter.route("/logout-all").post(authenticate, logoutAllController);
 userRouter.route("/me").get(authenticate, meController);
+userRouter.route("/push-token").post(authenticate, registerPushTokenController);
 
 export { userRouter };

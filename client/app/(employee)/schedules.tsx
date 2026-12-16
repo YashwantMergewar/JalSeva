@@ -32,6 +32,8 @@ import {
   Trash2,
 } from "lucide-react-native";
 import { useRouter } from "expo-router";
+import { useAuth } from "../../src/context/AuthContext";
+import WaterScheduleScreen from "../../src/screens/WaterScheduleScreen";
 // @expo/ui DateTimePicker requires Jetpack Compose native module (unavailable in Expo Go).
 // Using a pure RN modal-based picker instead — zero extra dependencies.
 type DateTimePickerChangeEvent = { type: string };
@@ -133,7 +135,17 @@ function NativeDatePicker({ mode, value, accentColor = "#0040a1", minimumDate, o
   return (
     <Modal visible transparent animationType="fade" onRequestClose={() => { onDismiss(); }}>
       <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center" }} onPress={onDismiss}>
-        <Pressable style={{ backgroundColor: "#fff", borderRadius: 20, padding: 20, width: 320, elevation: 8 }} onPress={() => {}}>
+        <Pressable
+          style={{
+            backgroundColor: "#fff",
+            borderRadius: 20,
+            padding: 20,
+            width: "90%",
+            maxWidth: 360,
+            elevation: 8,
+          }}
+          onPress={() => {}}
+        >
           <Text style={{ fontSize: 16, fontWeight: "700", color: "#0f172a", marginBottom: 12, textAlign: "center" }}>
             {mode === "time" ? "Select Time" : "Select Date"}
           </Text>
@@ -197,7 +209,19 @@ const WEEKDAYS = [
   { day: 6, label: "Sat" },
 ];
 
-export default function WaterScheduleManagementScreen() {
+export default function WaterScheduleManagementRoute() {
+  const { user } = useAuth();
+  const roleName = user?.role?.name?.trim().toUpperCase() || "";
+  const isEngineerOrAdmin = roleName === "ENGINEER" || roleName === "ADMIN";
+
+  if (!isEngineerOrAdmin) {
+    return <WaterScheduleScreen />;
+  }
+
+  return <WaterScheduleManagementScreen />;
+}
+
+function WaterScheduleManagementScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -655,7 +679,9 @@ export default function WaterScheduleManagementScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
       {/* Top Header */}
       <View style={styles.topBar}>
-        <Text style={styles.brandTitle}>Municipal Services • Water Dept</Text>
+        <Text style={styles.brandTitle} numberOfLines={1}>
+          Municipal Services • Water Dept
+        </Text>
         <Pressable
           style={styles.bellBtn}
           onPress={() => router.push("/(employee)/notifications" as any)}
@@ -687,7 +713,9 @@ export default function WaterScheduleManagementScreen() {
         <View style={styles.editorCard}>
           <View style={styles.cardHeaderRow}>
             <Droplets size={20} color="#0040a1" strokeWidth={2.2} />
-            <Text style={styles.cardHeaderTitle}>Configure Ward Supply Timings</Text>
+            <Text style={styles.cardHeaderTitle}>
+              Configure Ward Supply Timings
+            </Text>
           </View>
 
           {/* Ward Selector */}
@@ -727,7 +755,7 @@ export default function WaterScheduleManagementScreen() {
 
           {/* Recurrence Period (Start Date & Optional End Date) */}
           <View style={styles.timeRow}>
-            <View style={[styles.inputGroup, { flex: 1 }]}>
+            <View style={[styles.inputGroup, styles.timeField]}>
               <Text style={styles.inputLabel}>Effective Start Date</Text>
               <Pressable
                 style={styles.iconInputWrap}
@@ -738,7 +766,7 @@ export default function WaterScheduleManagementScreen() {
               </Pressable>
             </View>
 
-            <View style={[styles.inputGroup, { flex: 1 }]}>
+            <View style={[styles.inputGroup, styles.timeField]}>
               <Text style={styles.inputLabel}>End Date (Optional)</Text>
               <Pressable
                 style={styles.iconInputWrap}
@@ -778,7 +806,7 @@ export default function WaterScheduleManagementScreen() {
           {/* Daily Supply Windows (Supports 1, 2, 3 or more windows) */}
           <View style={styles.windowsSection}>
             <View style={styles.windowsHeaderRow}>
-              <Text style={styles.inputLabel}>
+              <Text style={[styles.inputLabel, styles.windowsHeaderLabel]}>
                 Daily Supply Windows ({windows.length} configured)
               </Text>
               <Pressable style={styles.addWindowBtn} onPress={handleAddWindow}>
@@ -802,7 +830,7 @@ export default function WaterScheduleManagementScreen() {
                 </View>
 
                 <View style={styles.timeRow}>
-                  <View style={[styles.inputGroup, { flex: 1 }]}>
+                  <View style={[styles.inputGroup, styles.timeField]}>
                     <Text style={styles.subInputLabel}>Start Time</Text>
                     <Pressable
                       style={styles.iconInputWrap}
@@ -815,7 +843,7 @@ export default function WaterScheduleManagementScreen() {
                     </Pressable>
                   </View>
 
-                  <View style={[styles.inputGroup, { flex: 1 }]}>
+                  <View style={[styles.inputGroup, styles.timeField]}>
                     <Text style={styles.subInputLabel}>End Time</Text>
                     <Pressable
                       style={styles.iconInputWrap}
@@ -866,7 +894,7 @@ export default function WaterScheduleManagementScreen() {
         {/* ── 2. Calendar-Based Schedule Display ── */}
         <View style={styles.calendarSectionCard}>
           <View style={styles.calendarSectionHeader}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View style={styles.calendarTitleRow}>
               <Calendar size={20} color="#0040a1" strokeWidth={2.2} />
               <Text style={styles.calendarSectionTitle}>Schedule Calendar</Text>
             </View>
@@ -1215,7 +1243,7 @@ export default function WaterScheduleManagementScreen() {
             </Text>
 
             <View style={styles.timeRow}>
-              <View style={[styles.inputGroup, { flex: 1 }]}>
+              <View style={[styles.inputGroup, styles.timeField]}>
                 <Text style={styles.inputLabel}>Revised Start Time</Text>
                 <Pressable
                   style={styles.iconInputWrap}
@@ -1226,7 +1254,7 @@ export default function WaterScheduleManagementScreen() {
                 </Pressable>
               </View>
 
-              <View style={[styles.inputGroup, { flex: 1 }]}>
+              <View style={[styles.inputGroup, styles.timeField]}>
                 <Text style={styles.inputLabel}>Revised End Time</Text>
                 <Pressable
                   style={styles.iconInputWrap}
@@ -1422,7 +1450,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: "#f1f5f9",
   },
-  brandTitle: { fontSize: 16, fontWeight: "700", color: "#0040a1" },
+  brandTitle: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: 12,
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#0040a1",
+  },
   bellBtn: {
     width: 36,
     height: 36,
@@ -1452,6 +1487,8 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   cardHeaderTitle: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 16,
     fontWeight: "800",
     color: "#0f172a",
@@ -1472,9 +1509,17 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     backgroundColor: "#f8fafc",
   },
-  selectBoxText: { fontSize: 13, color: "#0f172a", fontWeight: "600" },
+  selectBoxText: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: 8,
+    fontSize: 13,
+    color: "#0f172a",
+    fontWeight: "600",
+  },
 
-  timeRow: { flexDirection: "row", gap: 12 },
+  timeRow: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  timeField: { flex: 1, minWidth: 130 },
   iconInputWrap: {
     flexDirection: "row",
     alignItems: "center",
@@ -1486,7 +1531,14 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     backgroundColor: "#f8fafc",
   },
-  iconInputText: { fontSize: 13, color: "#0f172a", fontWeight: "600" },
+  iconInputText: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: 8,
+    fontSize: 13,
+    color: "#0f172a",
+    fontWeight: "600",
+  },
 
   // Weekday Chips
   weekdayRow: { flexDirection: "row", gap: 6 },
@@ -1509,17 +1561,20 @@ const styles = StyleSheet.create({
   // Multi-Windows
   windowsSection: { gap: 10, marginTop: 4 },
   windowsHeaderRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+    alignItems: "stretch",
+    gap: 8,
   },
+  windowsHeaderLabel: { flex: 1 },
   addWindowBtn: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "flex-end",
     gap: 4,
     backgroundColor: "#e0e7ff",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    minHeight: 40,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 6,
   },
   addWindowBtnText: { fontSize: 12, fontWeight: "700", color: "#0040a1" },
@@ -1575,10 +1630,24 @@ const styles = StyleSheet.create({
   },
   calendarSectionHeader: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 8,
   },
-  calendarSectionTitle: { fontSize: 16, fontWeight: "800", color: "#0f172a" },
+  calendarTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+    minWidth: 180,
+    gap: 8,
+  },
+  calendarSectionTitle: {
+    flexShrink: 1,
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#0f172a",
+  },
   calendarSectionSubtitle: { fontSize: 12, color: "#64748b", lineHeight: 17 },
   filterBtn: {
     flexDirection: "row",
@@ -1668,7 +1737,12 @@ const styles = StyleSheet.create({
   cardWardName: { fontSize: 14, fontWeight: "700", color: "#0f172a" },
   cardArea: { fontSize: 12, color: "#64748b", marginTop: 1 },
   cardTimeRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 4 },
-  cardTimeText: { fontSize: 12, fontWeight: "600", color: "#334155" },
+  cardTimeText: {
+    flexShrink: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#334155",
+  },
 
   statusSection: {
     borderTopWidth: 1,
@@ -1678,14 +1752,30 @@ const styles = StyleSheet.create({
   },
   statusRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 8,
   },
   statusLabel: { fontSize: 12, color: "#64748b" },
-  dispatchValue: { fontSize: 12, fontWeight: "600", color: "#0369a1" },
+  dispatchValue: {
+    flex: 1,
+    minWidth: 120,
+    textAlign: "right",
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#0369a1",
+  },
   dispatchCompleted: { color: "#16a34a", fontWeight: "700" },
   dispatchStarted: { color: "#0284c7", fontWeight: "700" },
-  plumberValue: { fontSize: 12, fontWeight: "700", color: "#0040a1" },
+  plumberValue: {
+    flex: 1,
+    minWidth: 120,
+    textAlign: "right",
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#0040a1",
+  },
 
   badge: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 5 },
   badgeActive: { backgroundColor: "#dbeafe" },
@@ -1713,6 +1803,7 @@ const styles = StyleSheet.create({
 
   cardActionsRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     borderTopWidth: 1,
     borderTopColor: "#e2e8f0",
@@ -1720,30 +1811,57 @@ const styles = StyleSheet.create({
   },
   rescheduleBtn: {
     flex: 1,
-    paddingVertical: 8,
+    minWidth: 72,
+    minHeight: 48,
+    justifyContent: "center",
+    paddingHorizontal: 6,
     alignItems: "center",
     borderRadius: 6,
     backgroundColor: "#e0e7ff",
   },
-  rescheduleBtnText: { fontSize: 12, fontWeight: "700", color: "#0040a1" },
+  rescheduleBtnText: {
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: "center",
+    fontWeight: "700",
+    color: "#0040a1",
+  },
   cancelBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    flex: 1,
+    minWidth: 72,
+    minHeight: 48,
+    justifyContent: "center",
+    paddingHorizontal: 6,
     alignItems: "center",
     borderRadius: 6,
     backgroundColor: "#fee2e2",
   },
-  cancelBtnText: { fontSize: 12, fontWeight: "700", color: "#dc2626" },
+  cancelBtnText: {
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: "center",
+    fontWeight: "700",
+    color: "#dc2626",
+  },
   reassignBtn: {
     flex: 1,
-    paddingVertical: 8,
+    minWidth: 72,
+    minHeight: 48,
+    justifyContent: "center",
+    paddingHorizontal: 6,
     alignItems: "center",
     borderRadius: 6,
     backgroundColor: "#f0fdf4",
     borderWidth: 1,
     borderColor: "#bbf7d0",
   },
-  reassignBtnText: { fontSize: 12, fontWeight: "700", color: "#16a34a" },
+  reassignBtnText: {
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: "center",
+    fontWeight: "700",
+    color: "#16a34a",
+  },
 
   reassignInfoCard: {
     backgroundColor: "#f8fafc",
@@ -1878,21 +1996,42 @@ const styles = StyleSheet.create({
     minHeight: 60,
     textAlignVertical: "top",
   },
-  modalActionsRow: { flexDirection: "row", gap: 10, marginTop: 4 },
+  modalActionsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    marginTop: 4,
+  },
   modalCancelBtn: {
     flex: 1,
-    paddingVertical: 12,
+    minWidth: 100,
+    minHeight: 48,
+    justifyContent: "center",
+    paddingHorizontal: 8,
     alignItems: "center",
     borderRadius: 8,
     backgroundColor: "#f1f5f9",
   },
-  modalCancelText: { fontSize: 13, fontWeight: "700", color: "#475569" },
+  modalCancelText: {
+    fontSize: 13,
+    textAlign: "center",
+    fontWeight: "700",
+    color: "#475569",
+  },
   modalSubmitBtn: {
     flex: 1,
-    paddingVertical: 12,
+    minWidth: 100,
+    minHeight: 48,
+    justifyContent: "center",
+    paddingHorizontal: 8,
     alignItems: "center",
     borderRadius: 8,
     backgroundColor: "#0040a1",
   },
-  modalSubmitText: { fontSize: 13, fontWeight: "700", color: "#ffffff" },
+  modalSubmitText: {
+    fontSize: 13,
+    textAlign: "center",
+    fontWeight: "700",
+    color: "#ffffff",
+  },
 });

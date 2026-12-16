@@ -44,7 +44,7 @@ router.delete("/my/:complaintId", authenticate, deleteCitizenComplaintController
 // ==========================================
 // Clerk routes (Junior Clerk, Senior Clerk, Admin)
 // ==========================================
-const requireClerk = requireRole(["JUNIOR_CLERK", "SENIOR_CLERK", "ADMIN"]);
+const requireClerk = requireRole(["JUNIOR_CLERK", "SENIOR_CLERK"]);
 const requireDepartmentManager = requireRole(["JUNIOR_CLERK", "SENIOR_CLERK", "ENGINEER", "ADMIN"]);
 
 router.get("/department-staff", authenticate, requireDepartmentManager, getDepartmentStaffController);
@@ -52,8 +52,9 @@ router.get("/clerk", authenticate, requireClerk, getClerkComplaintsController);
 router.get("/clerk/:complaintId", authenticate, requireClerk, getClerkComplaintDetailController);
 router.patch("/:complaintId/assign", authenticate, requireClerk, assignComplaintController);
 router.patch("/:complaintId/reassign", authenticate, requireClerk, reassignComplaintController);
-router.patch("/:complaintId/resolve", authenticate, requireDepartmentManager, resolveComplaintController);
-router.patch("/:complaintId/reject", authenticate, requireDepartmentManager, rejectComplaintController);
+// Closure decisions belong to clerks. Engineers can only add technical instructions.
+router.patch("/:complaintId/resolve", authenticate, requireClerk, resolveComplaintController);
+router.patch("/:complaintId/reject", authenticate, requireClerk, rejectComplaintController);
 
 // ==========================================
 // Employee routes (assigned employees - plumber, engineer, etc.)

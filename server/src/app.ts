@@ -63,6 +63,11 @@ const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     }
 
     if (err && typeof err === "object" && "name" in err && err.name === "MulterError") {
+        if ("code" in err && (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE")) {
+            return res.status(400).json(
+                ApiResponse.error("You can upload a maximum of 5 evidence files per complaint."),
+            );
+        }
         const message = err instanceof Error ? err.message : "File upload error";
         return res.status(400).json(ApiResponse.error(message));
     }

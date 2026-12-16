@@ -3,6 +3,8 @@ import { API_ENDPOINTS } from "../api/endpoints";
 import type { ApiResponse } from "../api/types";
 import { getStoredAccessToken, setStoredAccessToken } from "../utils/storage";
 
+const MAX_COMPLAINT_EVIDENCE_FILES = 5;
+
 export interface ComplaintCategoryItem {
   id: string;
   name: string;
@@ -213,6 +215,10 @@ export const complaintService = {
   },
 
   submitComplaint: async (payload: SubmitComplaintPayload): Promise<ComplaintItem> => {
+    if ((payload.evidenceFiles?.length ?? 0) > MAX_COMPLAINT_EVIDENCE_FILES) {
+      throw new Error(`You can upload a maximum of ${MAX_COMPLAINT_EVIDENCE_FILES} evidence files per complaint.`);
+    }
+
     const buildFormData = () => {
       const formData = new FormData();
       formData.append("categoryId", payload.categoryId);

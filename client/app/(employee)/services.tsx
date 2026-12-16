@@ -22,9 +22,13 @@ import {
   UserCheck,
 } from "lucide-react-native";
 import { useRouter } from "expo-router";
+import { useAuth } from "../../src/context/AuthContext";
 
 export default function ServicesHubScreen() {
   const router = useRouter();
+  const { user } = useAuth();
+  const roleName = user?.role?.name?.trim().toUpperCase() || "";
+  const isEngineerOrAdmin = roleName === "ENGINEER" || roleName === "ADMIN";
 
   const services = [
     {
@@ -40,9 +44,11 @@ export default function ServicesHubScreen() {
     },
     {
       id: "schedules",
-      title: "Water Schedule Management",
-      subtitle: "Configure supply hours, zone timings, & publish announcements",
-      badge: "12 Zones Active",
+      title: isEngineerOrAdmin ? "Water Schedule Management" : "Water Supply Schedule",
+      subtitle: isEngineerOrAdmin
+        ? "Configure supply hours, zone timings, & publish announcements"
+        : "View scheduled water supply timings by ward",
+      badge: isEngineerOrAdmin ? "12 Zones Active" : "View Only",
       badgeColor: "#0284c7",
       badgeBg: "#e0f2fe",
       icon: <CalendarDays size={24} color="#0284c7" strokeWidth={2} />,

@@ -15,8 +15,10 @@ import {
     logoutAll,
     refreshAccessToken,
 } from "../services/user.services.js";
+import { registerPushToken } from "../services/pushNotification.services.js";
 
 import { refreshTokenCookieName } from "../config/cookies.js";
+import { config } from "../config/env.js";
 
 const getValidationErrors = (error: ZodError) =>
     error.issues.map(({ path, message }) => ({ path, message }));
@@ -111,11 +113,26 @@ const meController = AsyncHandler.wrap(async (req: Request, res: Response) => {
         .json(ApiResponse.success("User fetched successfully", user, 200));
 });
 
+const registerPushTokenController = AsyncHandler.wrap(async (req: Request, res: Response) => {
+    if (!req.user) throw new ApiError(401, "Authentication failed");
+    if (!config.PUSH_NOTIFICATIONS_ENABLED) {
+        return res.status(200).json(ApiResponse.success("Push notifications are disabled", null));
+    }
+
+    const { token, platform } = req.body as { token?: unknown; platform?: unknown };
+    if (typeof token !== "string" || !/^ExponentPushToken\[.+\]$/.test(token)) {
+        throw new ApiError(400, "A valid Expo push token is required");
+    }
+    const result = await registerPushToken(req.user.id, token, typeof platform === "string" ? platform : "unknown");
+    return res.status(200).json(ApiResponse.success("Push notifications enabled", result));
+});
+
 export {
     loginUser,
     logoutAllController,
     logoutController,
     meController,
+    registerPushTokenController,
     refreshController,
     registerCitizen,
 };

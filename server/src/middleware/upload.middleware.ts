@@ -16,6 +16,7 @@ const ALLOWED_MIME_TYPES = [
   "application/pdf",
 ];
 
+export const MAX_EVIDENCE_FILES = 5;
 const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25MB
 
 const storage = multer.memoryStorage();
@@ -33,6 +34,6 @@ export const uploadEvidence = multer({
   fileFilter,
   limits: {
     fileSize: MAX_FILE_SIZE,
-    files: 5,
+    files: MAX_EVIDENCE_FILES,
   },
-}).array("evidence", 5);
+}).array("evidence", MAX_EVIDENCE_FILES);

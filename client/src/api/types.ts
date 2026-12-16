@@ -7,6 +7,7 @@ export interface ApiResponse<T = unknown> {
 
 export interface User {
   id: string;
+  employeeId?: string | null;
   fullname: string;
   email: string;
   mobile_no: string;

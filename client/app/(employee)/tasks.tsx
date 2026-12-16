@@ -20,6 +20,9 @@ import {
   Loader,
 } from "lucide-react-native";
 import { useRouter } from "expo-router";
+import { useAuth } from "../../src/context/AuthContext";
+import { complaintService, AssignedComplaintRecord } from "../../src/services/complaint.service";
+import { waterScheduleService, PlumberDispatch } from "../../src/services/waterSchedule.service";
 import {
   employeeService,
   EmployeeTask,
@@ -135,6 +138,74 @@ function TaskCard({
 
 // ─── Main Screen ─────────────────────────────────────────────────────────────
 export default function MyTasksScreen() {
+  const { user } = useAuth();
+  const isPlumber = user?.role?.name?.trim().toUpperCase() === "PLUMBER";
+
+  return isPlumber ? <PlumberAssignedTasksScreen /> : <StaffTasksScreen />;
+}
+
+function PlumberAssignedTasksScreen() {
+  const router = useRouter();
+  const [complaints, setComplaints] = useState<AssignedComplaintRecord[]>([]);
+  const [dispatches, setDispatches] = useState<PlumberDispatch[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadTasks = useCallback(async () => {
+    try {
+      const [assigned, scheduled] = await Promise.all([
+        complaintService.getAssignedComplaints({ limit: 100 }),
+        waterScheduleService.fetchPlumberDispatches({ scope: "all" }),
+      ]);
+      setComplaints(assigned.assignments);
+      setDispatches(scheduled);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadTasks(); }, [loadTasks]);
+
+  const activeComplaints = complaints.filter((task) => task.status !== "COMPLETED" && task.status !== "CANCELLED");
+  const activeDispatches = dispatches.filter((task) => task.dispatchStatus !== "COMPLETED" && task.dispatchStatus !== "CANCELLED");
+
+  return (
+    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
+      <View style={styles.header}><Text style={styles.headerTitle}>Municipal Services</Text></View>
+      <View style={styles.pageTitleRow}>
+        <View><Text style={styles.pageTitle}>My Assigned Tasks</Text><Text style={styles.pageSubtitle}>Complaint work and water dispatches assigned to you</Text></View>
+      </View>
+      {loading ? <View style={styles.loadingCenter}><ActivityIndicator size="large" color="#0040a1" /></View> : (
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void loadTasks(); }} tintColor="#0040a1" />}
+        >
+          <Text style={styles.plumberSectionTitle}>Complaint assignments ({activeComplaints.length})</Text>
+          {activeComplaints.length === 0 ? <Text style={styles.plumberEmpty}>No active complaint assignments.</Text> : activeComplaints.map((assignment) => (
+            <Pressable key={assignment.id} style={styles.plumberCard} onPress={() => router.push({ pathname: "/(employee)/complaint-detail" as any, params: { id: assignment.complaint.id } })}>
+              <Text style={styles.plumberCardTitle}>{assignment.complaint.category.name}</Text>
+              <Text style={styles.plumberCardMeta}>#{assignment.complaint.referenceNumber} · {assignment.assignmentType} · {assignment.status.replace(/_/g, " ")}</Text>
+              <Text style={styles.plumberCardText}>{assignment.complaint.locationArea}</Text>
+            </Pressable>
+          ))}
+          <Text style={styles.plumberSectionTitle}>Water dispatches ({activeDispatches.length})</Text>
+          {activeDispatches.length === 0 ? <Text style={styles.plumberEmpty}>No active water dispatches.</Text> : activeDispatches.map((dispatch) => (
+            <Pressable key={dispatch.id} style={styles.plumberCard} onPress={() => router.push("/(employee)" as any)}>
+              <Text style={styles.plumberCardTitle}>{dispatch.schedule.wardName}</Text>
+              <Text style={styles.plumberCardMeta}>{dispatch.schedule.scheduledDate} · {dispatch.schedule.startTime}–{dispatch.schedule.endTime}</Text>
+              <Text style={styles.plumberCardText}>{dispatch.statusLabel}</Text>
+            </Pressable>
+          ))}
+          <View style={{ height: 24 }} />
+        </ScrollView>
+      )}
+    </SafeAreaView>
+  );
+}
+
+function StaffTasksScreen() {
   const router = useRouter();
   const [tasks, setTasks] = useState<EmployeeTask[]>([]);
   const [loading, setLoading] = useState(true);
@@ -462,4 +533,10 @@ const styles = StyleSheet.create({
   },
   fieldReportCTATitle: { fontSize: 14, fontWeight: "700", color: "#7c3aed" },
   fieldReportCTASub: { fontSize: 12, color: "#a78bfa", marginTop: 2, lineHeight: 17 },
+  plumberSectionTitle: { fontSize: 15, fontWeight: "700", color: "#334155", marginBottom: 8, marginTop: 8 },
+  plumberCard: { backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 12, padding: 14, marginBottom: 10 },
+  plumberCardTitle: { fontSize: 16, fontWeight: "700", color: "#111827" },
+  plumberCardMeta: { fontSize: 12, color: "#0040a1", marginTop: 4, fontWeight: "600" },
+  plumberCardText: { fontSize: 13, color: "#64748b", marginTop: 6 },
+  plumberEmpty: { fontSize: 13, color: "#64748b", marginBottom: 14 },
 });

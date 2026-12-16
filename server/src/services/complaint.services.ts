@@ -2,6 +2,7 @@ import { prisma } from "../config/db.js";
 import { ApiError } from "../utils/ApiError.js";
 import { uploadToCloudinary, deleteFromCloudinary } from "./cloudinary.services.js";
 import { emitRealTimeEvent } from "../config/socket.js";
+import { sendPushNotificationToUser } from "./pushNotification.services.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { ComplaintEventType } from "../generated/prisma/enums.js";
 import type {
@@ -120,8 +121,16 @@ export async function submitComplaintService(
         for (const uploaded of uploadedFiles) {
           await deleteFromCloudinary(uploaded.publicId, uploaded.resourceType);
         }
-        const reason = uploadError instanceof Error ? uploadError.message : "Unknown upload error";
-        throw new ApiError(500, `Failed to upload evidence files: ${reason}`);
+        const statusCode = typeof uploadError === "object" && uploadError !== null
+          && "http_code" in uploadError && typeof uploadError.http_code === "number"
+          ? uploadError.http_code
+          : undefined;
+        const reason = statusCode === 403
+          ? "Cloudinary rejected the upload (HTTP 403). Check the server's Cloudinary account credentials and upload/security settings."
+          : uploadError instanceof Error
+          ? uploadError.message
+          : "Unknown upload error";
+        throw new ApiError(502, `Failed to upload evidence files: ${reason}`);
       }
     }
   }
@@ -586,6 +595,10 @@ export async function assignComplaintService(
     throw new ApiError(400, "Assignee is not a member of this complaint's department");
   }
 
+  if (assignee.role?.name !== "PLUMBER") {
+    throw new ApiError(400, "Complaint inspections and repairs can only be assigned to plumbers");
+  }
+
   const assignment = await prisma.complaintAssignment.create({
     data: {
       complaintId,
@@ -628,6 +641,13 @@ export async function assignComplaintService(
       type: "COMPLAINT_UPDATE",
     },
   });
+
+  await sendPushNotificationToUser(
+    data.assignedTo,
+    `New ${data.assignmentType.toLowerCase()} assignment`,
+    `Complaint ${complaint.referenceNumber} has been assigned to you.`,
+    { complaintId, route: "/(employee)/complaint-detail" }
+  );
 
   await prisma.notification.create({
     data: {
@@ -725,6 +745,10 @@ export async function reassignComplaintService(
     throw new ApiError(400, "New assignee is not a member of this complaint's department");
   }
 
+  if (newAssignee.role?.name !== "PLUMBER") {
+    throw new ApiError(400, "Complaint inspections and repairs can only be assigned to plumbers");
+  }
+
   await prisma.complaintAssignment.update({
     where: { id: data.assignmentId },
     data: {
@@ -767,6 +791,13 @@ export async function reassignComplaintService(
       type: "COMPLAINT_UPDATE",
     },
   });
+
+  await sendPushNotificationToUser(
+    data.newAssignedTo,
+    `New ${existingAssignment.assignmentType.toLowerCase()} assignment`,
+    `Complaint ${complaint.referenceNumber} has been assigned to you.`,
+    { complaintId, route: "/(employee)/complaint-detail" }
+  );
 
   emitRealTimeEvent(
     "complaint:assigned",
@@ -1033,7 +1064,7 @@ export async function submitComplaintReportService(
 }
 
 // ==========================================
-// 13. Resolve complaint (Clerk/Engineer)
+// 13. Resolve complaint (Clerk)
 // ==========================================
 export async function resolveComplaintService(
   complaintId: string,
@@ -1104,7 +1135,7 @@ export async function resolveComplaintService(
 }
 
 // ==========================================
-// 14. Reject complaint (Clerk/Engineer)
+// 14. Reject complaint (Clerk)
 // ==========================================
 export async function rejectComplaintService(
   complaintId: string,
@@ -1223,7 +1254,7 @@ export async function getDepartmentStaffService(departmentIds: string[]) {
   }> = [];
 
   for (const m of memberships) {
-    if (seen.has(m.employee.id)) continue;
+    if (m.employee.role?.name !== "PLUMBER" || seen.has(m.employee.id)) continue;
     seen.add(m.employee.id);
     staff.push({
       id: m.employee.id,

@@ -2,6 +2,7 @@ import "../src/global.css";
 
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as ExpoSplashScreen from "expo-splash-screen";
+import type * as Notifications from "expo-notifications";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, LogBox, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -10,6 +11,10 @@ import SplashScreen from "./../src/screens/SplashScreen";
 import { AuthProvider, ToastProvider } from "../src/context";
 import { useAuth } from "../src/context/AuthContext";
 import { getHasSeenOnboarding } from "../src/utils/storage";
+
+// Expo Go does not bundle the native remote-notification module on Android.
+// Switch this to true only when testing an installed development/release build.
+const ENABLE_NATIVE_PUSH_NOTIFICATIONS = false;
 
 // Suppress Expo dev-tooling infrastructure warnings that are irrelevant at runtime.
 // "Cannot connect to Expo CLI" fires when the physical device's Metro inspector
@@ -66,6 +71,38 @@ function RootNavigator() {
       router.replace(hasSeenOnboarding ? "/welcome" : "/onboarding");
     }
   }, [isLoading, hasSeenOnboarding, isAuthenticated, segments, router]);
+
+  useEffect(() => {
+    if (isAuthenticated && ENABLE_NATIVE_PUSH_NOTIFICATIONS) {
+      void import("../src/services/pushNotification.service").then(
+        ({ registerDeviceForPushNotifications }) => registerDeviceForPushNotifications()
+      );
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!ENABLE_NATIVE_PUSH_NOTIFICATIONS) return;
+
+    let removeListener: (() => void) | undefined;
+    void import("expo-notifications").then((Notifications) => {
+      const openTask = (notification: Notifications.Notification) => {
+        const data = notification.request.content.data;
+        const complaintId = typeof data?.complaintId === "string" ? data.complaintId : undefined;
+        if (complaintId) {
+          router.push({ pathname: "/(employee)/complaint-detail" as any, params: { id: complaintId } });
+        } else if (data?.route === "/(employee)") {
+          router.push("/(employee)" as any);
+        }
+      };
+
+      const lastResponse = Notifications.getLastNotificationResponse();
+      if (lastResponse?.notification) openTask(lastResponse.notification);
+      const subscription = Notifications.addNotificationResponseReceivedListener((response) => openTask(response.notification));
+      removeListener = () => subscription.remove();
+    });
+
+    return () => removeListener?.();
+  }, [router]);
 
   // While AuthContext is restoring the token from SecureStore or checking onboarding status, show a loader
   if (isLoading || hasSeenOnboarding === null) {
