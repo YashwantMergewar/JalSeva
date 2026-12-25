@@ -1,480 +1,245 @@
+import { useCallback, useEffect, useState } from "react";
 import {
-  View,
-  Text,
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
-  Pressable,
-  Dimensions,
+  Text,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
-  Bell,
-  UserRound,
-  TrendingUp,
-  TrendingDown,
   AlertTriangle,
-  FileText,
-  Droplets,
-  Users,
+  Bell,
   CheckCircle2,
-  Clock,
-  ChevronRight,
-  Download,
+  Clock3,
+  Droplets,
+  FileText,
+  Settings,
+  Users,
 } from "lucide-react-native";
 import { useAuth } from "../../src/context/AuthContext";
-import { useRouter } from "expo-router";
+import { getApiErrorMessage } from "../../src/api/client";
+import {
+  adminAnalyticsService,
+  type AnalyticsPreset,
+} from "../../src/services/adminAnalytics.service";
+import { subscribeToComplaintEvents, subscribeToWaterEvents } from "../../src/lib/socket";
 
-const { width } = Dimensions.get("window");
+const presetLabels: Array<{ value: AnalyticsPreset; label: string }> = [
+  { value: "today", label: "Today" },
+  { value: "7d", label: "7 days" },
+  { value: "30d", label: "30 days" },
+  { value: "month", label: "This month" },
+];
 
 export default function AdminDashboardScreen() {
   const { user } = useAuth();
-  const router = useRouter();
+  const [preset, setPreset] = useState<AnalyticsPreset>("today");
+  const [overview, setOverview] = useState<any>(null);
+  const [attention, setAttention] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError("");
+    try {
+      const [nextOverview, nextAttention] = await Promise.all([
+        adminAnalyticsService.overview({ preset }),
+        adminAnalyticsService.attention(),
+      ]);
+      setOverview(nextOverview);
+      setAttention(nextAttention);
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Unable to load analytics."));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [preset]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    const unsubscribeWater = subscribeToWaterEvents(() => void load(true));
+    const unsubscribeComplaints = subscribeToComplaintEvents(() => void load(true));
+    return () => {
+      unsubscribeWater();
+      unsubscribeComplaints();
+    };
+  }, [load]);
+
   const initial = user?.fullname?.charAt(0).toUpperCase() ?? "A";
-
-  const stats = [
-    {
-      label: "Total Complaints",
-      value: "1,245",
-      change: "+12%",
-      up: true,
-      icon: <FileText size={22} color="#0649aa" strokeWidth={1.8} />,
-      iconBg: "#dbeafe",
-    },
-    {
-      label: "Pending Resolution",
-      value: "342",
-      change: "+5%",
-      up: true,
-      icon: <Clock size={22} color="#d97706" strokeWidth={1.8} />,
-      iconBg: "#fef3c7",
-    },
-    {
-      label: "Critical Escalations",
-      value: "28",
-      change: "Urgent",
-      urgent: true,
-      icon: <AlertTriangle size={22} color="#dc2626" strokeWidth={1.8} />,
-      iconBg: "#fee2e2",
-    },
-    {
-      label: "Service Applications",
-      value: "156",
-      change: "",
-      icon: <Droplets size={22} color="#0a6640" strokeWidth={1.8} />,
-      iconBg: "#d1fae5",
-    },
-  ];
-
-  const urgentActions = [
-    {
-      tag: "Zone North · SLA Breach",
-      tagColor: "#dc2626",
-      tagBg: "#fee2e2",
-      title: "Major Pipe Burst – Sector 42",
-      desc: "Multiple complaints regarding severe water logging and zero supply in Sector 42 residential...",
-      time: "2h ago",
-    },
-    {
-      tag: "WQ Warning",
-      tagColor: "#d97706",
-      tagBg: "#fef3c7",
-      title: "Contaminated Supply Report",
-      desc: "Initial reports of yellowish water supply in the Civil Lines district. Requires immediate testing...",
-      time: "5h ago",
-    },
-    {
-      tag: "Staffing Shortage",
-      tagColor: "#0649aa",
-      tagBg: "#dbeafe",
-      title: "Sanitation Fleet Maintenance",
-      desc: "4 garbage collection trucks down for maintenance in East Zone, causing backlog.",
-      time: "1d ago",
-    },
-  ];
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
-      {/* Header */}
       <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <View style={styles.logoWrap}>
-            <Droplets size={18} color="#0a6640" strokeWidth={2} />
-          </View>
+        <View style={styles.brandRow}>
+          <View style={styles.logo}><Droplets size={18} color="#065f46" /></View>
           <View>
-            <View style={styles.headerBrandRow}>
-              <Text style={styles.headerBrand}>Jal Seva</Text>
-              <View style={styles.adminBadge}>
-                <Text style={styles.adminBadgeText}>ADMIN</Text>
-              </View>
-            </View>
-            <Text style={styles.headerSub}>Municipal Water Board</Text>
+            <Text style={styles.brand}>Jal Seva <Text style={styles.adminBadge}>ADMIN</Text></Text>
+            <Text style={styles.sub}>Municipal Water Board</Text>
           </View>
         </View>
-        <View style={styles.headerRight}>
-          <Pressable
-            style={styles.headerIconBtn}
-            onPress={() => router.push("/(admin)/complaints" as any)}
-          >
-            <Bell size={20} color="#374151" strokeWidth={1.8} />
-          </Pressable>
-          <Pressable
-            style={styles.avatarBtn}
-            onPress={() => router.push("/(admin)/settings" as any)}
-          >
-            <Text style={styles.avatarText}>{initial}</Text>
-          </Pressable>
+        <View style={styles.headerActions}>
+          <Bell size={20} color="#475569" />
+          <View style={styles.avatar}><Text style={styles.avatarText}>{initial}</Text></View>
         </View>
       </View>
 
       <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
+        contentContainerStyle={styles.content}
       >
-        {/* Page Title */}
-        <View style={styles.pageTitleRow}>
-          <View>
-            <Text style={styles.pageTitle}>Chief Officer Dashboard</Text>
-            <Text style={styles.pageSubtitle}>
-              Real-time overview of Jal Seva operations and departmental performance.
-            </Text>
-          </View>
-        </View>
+        <Text style={styles.title}>Chief Officer Dashboard</Text>
+        <Text style={styles.period}>{overview?.reportingPeriod?.label ?? "Loading reporting period..."}</Text>
 
-        <Pressable
-          style={styles.exportBtn}
-          onPress={() =>
-            alert("Export Initiated: Generating Jal Seva Municipal Performance Report (PDF).")
-          }
-        >
-          <Download size={15} color="#374151" strokeWidth={2} />
-          <Text style={styles.exportText}>Export Report</Text>
-        </Pressable>
-
-        {/* Stats Grid */}
-        <View style={styles.statsGrid}>
-          {stats.map((s, i) => (
-            <View
-              key={i}
-              style={[styles.statCard, s.urgent && styles.statCardUrgent]}
-            >
-              <View style={styles.statTopRow}>
-                <View style={[styles.statIconWrap, { backgroundColor: s.iconBg }]}>
-                  {s.icon}
-                </View>
-                {s.change ? (
-                  <View
-                    style={[
-                      styles.statChangeBadge,
-                      s.urgent
-                        ? styles.statChangeUrgent
-                        : s.up
-                        ? styles.statChangeUp
-                        : styles.statChangeNeutral,
-                    ]}
-                  >
-                    {s.up && !s.urgent && (
-                      <TrendingUp size={10} color="#16a34a" strokeWidth={2} />
-                    )}
-                    <Text
-                      style={[
-                        styles.statChangeText,
-                        s.urgent ? { color: "#dc2626" } : { color: "#16a34a" },
-                      ]}
-                    >
-                      {s.change}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-              <Text style={styles.statLabel}>{s.label}</Text>
-              <Text style={[styles.statValue, s.urgent && { color: "#dc2626" }]}>
-                {s.value}
-              </Text>
-            </View>
-          ))}
-        </View>
-
-        {/* Department Overview */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Department Overview</Text>
-          <View style={styles.tabRow}>
-            <Pressable style={[styles.tab, styles.tabActive]}>
-              <Text style={styles.tabActiveText}>Water Supply</Text>
-            </Pressable>
-            <Pressable style={styles.tab}>
-              <Text style={styles.tabText}>Sanitation</Text>
-            </Pressable>
-          </View>
-          <Text style={styles.effLabel}>Overall Efficiency</Text>
-          <View style={styles.effRow}>
-            <Text style={styles.effValue}>87.4%</Text>
-            <View style={styles.legendRow}>
-              <View style={styles.legendItem}>
-                <View style={[styles.dot, { backgroundColor: "#0649aa" }]} />
-                <Text style={styles.legendText}>Resolved</Text>
-              </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.dot, { backgroundColor: "#e5e7eb" }]} />
-                <Text style={styles.legendText}>Pending</Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Simple Bar Chart */}
-          <View style={styles.barsRow}>
-            {[65, 80, 55, 90, 70, 85, 60].map((h, i) => (
-              <View key={i} style={styles.barWrap}>
-                <View style={[styles.bar, { height: h * 0.9 }]} />
-                <Text style={styles.barLabel}>
-                  {["M", "T", "W", "T", "F", "S", "S"][i]}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        {/* Urgent Actions */}
-        <View style={styles.urgentHeader}>
-          <View style={styles.urgentTitleRow}>
-            <AlertTriangle size={16} color="#d97706" strokeWidth={2} />
-            <Text style={styles.urgentTitle}>Urgent Actions</Text>
-          </View>
-          <Pressable onPress={() => router.push("/(admin)/complaints" as any)}>
-            <Text style={styles.viewAll}>View All</Text>
-          </Pressable>
-        </View>
-
-        {urgentActions.map((a, i) => (
-          <View key={i} style={styles.urgentCard}>
-            <View style={styles.urgentCardTop}>
-              <View style={[styles.urgentTag, { backgroundColor: a.tagBg }]}>
-                <Text style={[styles.urgentTagText, { color: a.tagColor }]}>
-                  {a.tag}
-                </Text>
-              </View>
-              <Text style={styles.urgentTime}>{a.time}</Text>
-            </View>
-            <Text style={styles.urgentCardTitle}>{a.title}</Text>
-            <Text style={styles.urgentCardDesc}>{a.desc}</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+          {presetLabels.map((item) => (
             <Pressable
-              style={styles.urgentAction}
-              onPress={() => router.push("/(admin)/complaints" as any)}
+              key={item.value}
+              style={[styles.filter, preset === item.value && styles.filterActive]}
+              onPress={() => setPreset(item.value)}
             >
-              <Text style={styles.urgentActionText}>Action Required</Text>
-              <ChevronRight size={13} color="#0649aa" strokeWidth={2} />
+              <Text style={[styles.filterText, preset === item.value && styles.filterTextActive]}>{item.label}</Text>
             </Pressable>
-          </View>
-        ))}
+          ))}
+        </ScrollView>
 
-        <View style={{ height: 32 }} />
+        {loading && !overview ? (
+          <View style={styles.center}><ActivityIndicator color="#0649aa" /><Text style={styles.loadingText}>Loading live analytics...</Text></View>
+        ) : error ? (
+          <View style={styles.errorCard}><AlertTriangle size={20} color="#dc2626" /><Text style={styles.errorText}>{error}</Text></View>
+        ) : (
+          <>
+            <Text style={styles.sectionTitle}>Water Operations</Text>
+            <View style={styles.grid}>
+              <Kpi label="Total schedules" value={overview?.water?.totalSchedules} icon={<Droplets size={20} color="#0649aa" />} />
+              <Kpi label="Completed dispatches" value={overview?.water?.completedDispatches} icon={<CheckCircle2 size={20} color="#059669" />} />
+              <Kpi label="Pending dispatches" value={overview?.water?.pendingDispatches} icon={<Clock3 size={20} color="#d97706" />} />
+              <Kpi label="Delayed dispatches" value={overview?.water?.delayedDispatches} icon={<AlertTriangle size={20} color="#dc2626" />} />
+            </View>
+
+            <Text style={styles.sectionTitle}>Complaint Management</Text>
+            <View style={styles.grid}>
+              <Kpi label="Total complaints" value={overview?.complaints?.totalComplaints} icon={<FileText size={20} color="#0649aa" />} />
+              <Kpi label="Pending" value={overview?.complaints?.pendingComplaints} icon={<Clock3 size={20} color="#d97706" />} />
+              <Kpi label="In progress" value={overview?.complaints?.inProgressComplaints} icon={<Users size={20} color="#7c3aed" />} />
+              <Kpi label="Resolved" value={overview?.complaints?.resolvedComplaints} icon={<CheckCircle2 size={20} color="#059669" />} />
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Dispatch Status Distribution</Text>
+              {(overview?.water?.dispatchStatusDistribution ?? []).map((item: any) => (
+                <StatusRow key={item.status} label={item.status} count={item.count} />
+              ))}
+            </View>
+
+            <Text style={styles.sectionTitle}>Needs Attention</Text>
+            {(attention?.pendingComplaints?.length ?? 0) === 0 &&
+            (attention?.delayedDispatches?.length ?? 0) === 0 ? (
+              <View style={styles.emptyCard}><CheckCircle2 size={22} color="#059669" /><Text style={styles.emptyText}>No current operational exceptions</Text></View>
+            ) : (
+              <>
+                {attention.pendingComplaints.slice(0, 5).map((item: any) => (
+                  <AttentionCard
+                    key={item.id}
+                    title={item.referenceNumber}
+                    meta={`${item.status} · unresolved ${item.unresolvedDays} day${item.unresolvedDays === 1 ? "" : "s"}`}
+                    description={item.description}
+                  />
+                ))}
+                {attention.delayedDispatches.slice(0, 5).map((item: any) => (
+                  <AttentionCard
+                    key={item.id}
+                    title={`Ward ${item.schedule?.ward?.wardNumber ?? "-"} dispatch`}
+                    meta={`${item.dispatchStatus} · scheduled ${new Date(item.schedule?.scheduledDate).toLocaleDateString()}`}
+                    description="Dispatch remains incomplete beyond its scheduled end time."
+                  />
+                ))}
+              </>
+            )}
+          </>
+        )}
+        <View style={{ height: 24 }} />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
+function Kpi({ label, value, icon }: { label: string; value: number | undefined; icon: React.ReactNode }) {
+  return (
+    <View style={styles.kpi}>
+      <View style={styles.kpiIcon}>{icon}</View>
+      <Text style={styles.kpiLabel}>{label}</Text>
+      <Text style={styles.kpiValue}>{value === undefined ? "—" : value.toLocaleString()}</Text>
+    </View>
+  );
+}
+
+function StatusRow({ label, count }: { label: string; count: number }) {
+  return (
+    <View style={styles.statusRow}>
+      <Text style={styles.statusLabel}>{label.replaceAll("_", " ")}</Text>
+      <Text style={styles.statusCount}>{count}</Text>
+    </View>
+  );
+}
+
+function AttentionCard({ title, meta, description }: { title: string; meta: string; description: string }) {
+  return (
+    <View style={styles.attentionCard}>
+      <Text style={styles.attentionTitle}>{title}</Text>
+      <Text style={styles.attentionMeta}>{meta}</Text>
+      <Text style={styles.attentionDesc} numberOfLines={2}>{description}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#f9fafb" },
-
-  header: {
-    height: 64,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    backgroundColor: "#ffffff",
-    borderBottomWidth: 1,
-    borderBottomColor: "#e5e7eb",
-  },
-  headerLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
-  logoWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: "#d1fae5",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerBrandRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  headerBrand: { fontSize: 15, fontWeight: "700", color: "#111827" },
-  adminBadge: {
-    backgroundColor: "#d1fae5",
-    borderRadius: 5,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  adminBadgeText: { fontSize: 9, fontWeight: "700", color: "#065f46" },
-  headerSub: { fontSize: 11, color: "#6b7280", marginTop: 1 },
-  headerRight: { flexDirection: "row", alignItems: "center", gap: 10 },
-  headerIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "#f3f4f6",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "#0a6640",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarText: { fontSize: 15, fontWeight: "700", color: "#ffffff" },
-
-  scroll: { flex: 1 },
-  scrollContent: { padding: 16 },
-
-  pageTitleRow: { marginBottom: 10 },
-  pageTitle: { fontSize: 20, fontWeight: "800", color: "#111827" },
-  pageSubtitle: { fontSize: 12, color: "#6b7280", marginTop: 3, lineHeight: 17 },
-
-  exportBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    alignSelf: "flex-start",
-    borderWidth: 1,
-    borderColor: "#d1d5db",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    backgroundColor: "#ffffff",
-    marginBottom: 18,
-  },
-  exportText: { fontSize: 13, fontWeight: "600", color: "#374151" },
-
-  statsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    marginBottom: 16,
-  },
-  statCard: {
-    width: (width - 42) / 2,
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-  },
-  statCardUrgent: {
-    backgroundColor: "#fff1f2",
-    borderColor: "#fecaca",
-  },
-  statTopRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 10,
-  },
-  statIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  statChangeBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    borderRadius: 5,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-  },
-  statChangeUp: { backgroundColor: "#dcfce7" },
-  statChangeNeutral: { backgroundColor: "#f3f4f6" },
-  statChangeUrgent: { backgroundColor: "#fee2e2" },
-  statChangeText: { fontSize: 10, fontWeight: "700" },
-  statLabel: { fontSize: 12, color: "#6b7280", marginBottom: 4 },
-  statValue: { fontSize: 26, fontWeight: "800", color: "#111827" },
-
-  card: {
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    marginBottom: 20,
-  },
-  cardTitle: { fontSize: 15, fontWeight: "700", color: "#111827", marginBottom: 12 },
-
-  tabRow: { flexDirection: "row", gap: 8, marginBottom: 14 },
-  tab: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 8,
-    backgroundColor: "#f3f4f6",
-  },
-  tabActive: { backgroundColor: "#111827" },
-  tabText: { fontSize: 13, color: "#6b7280", fontWeight: "500" },
-  tabActiveText: { fontSize: 13, color: "#ffffff", fontWeight: "600" },
-
-  effLabel: { fontSize: 12, color: "#6b7280" },
-  effRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 12,
-  },
-  effValue: { fontSize: 28, fontWeight: "800", color: "#111827" },
-  legendRow: { flexDirection: "row", gap: 10 },
-  legendItem: { flexDirection: "row", alignItems: "center", gap: 4 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  legendText: { fontSize: 11, color: "#6b7280" },
-
-  barsRow: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
-    height: 80,
-    marginTop: 4,
-  },
-  barWrap: { flex: 1, alignItems: "center", gap: 4 },
-  bar: { width: "100%", backgroundColor: "#0649aa", borderRadius: 4 },
-  barLabel: { fontSize: 9, color: "#9ca3af" },
-
-  urgentHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  urgentTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  urgentTitle: { fontSize: 15, fontWeight: "700", color: "#111827" },
-  viewAll: { fontSize: 13, color: "#0649aa", fontWeight: "600" },
-
-  urgentCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    marginBottom: 10,
-  },
-  urgentCardTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 8,
-  },
-  urgentTag: {
-    borderRadius: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  urgentTagText: { fontSize: 10, fontWeight: "700" },
-  urgentTime: { fontSize: 11, color: "#9ca3af" },
-  urgentCardTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#111827",
-    marginBottom: 4,
-  },
-  urgentCardDesc: { fontSize: 12, color: "#6b7280", lineHeight: 17, marginBottom: 10 },
-  urgentAction: { flexDirection: "row", alignItems: "center", gap: 4 },
-  urgentActionText: { fontSize: 12, fontWeight: "700", color: "#0649aa" },
+  safe: { flex: 1, backgroundColor: "#f8fafc" },
+  header: { height: 64, paddingHorizontal: 16, backgroundColor: "#fff", borderBottomWidth: 1, borderBottomColor: "#e5e7eb", flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 9 },
+  logo: { width: 36, height: 36, borderRadius: 10, backgroundColor: "#d1fae5", alignItems: "center", justifyContent: "center" },
+  brand: { color: "#111827", fontSize: 15, fontWeight: "800" },
+  adminBadge: { color: "#065f46", fontSize: 9, backgroundColor: "#d1fae5" },
+  sub: { color: "#64748b", fontSize: 11, marginTop: 2 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#065f46", alignItems: "center", justifyContent: "center" },
+  avatarText: { color: "#fff", fontWeight: "800" },
+  content: { padding: 16 },
+  title: { color: "#0f172a", fontSize: 20, fontWeight: "800" },
+  period: { color: "#64748b", fontSize: 12, marginTop: 3, marginBottom: 12 },
+  filters: { gap: 8, paddingBottom: 14 },
+  filter: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, borderWidth: 1, borderColor: "#dbe3ef", backgroundColor: "#fff" },
+  filterActive: { backgroundColor: "#0649aa", borderColor: "#0649aa" },
+  filterText: { color: "#475569", fontSize: 12, fontWeight: "700" },
+  filterTextActive: { color: "#fff" },
+  center: { alignItems: "center", paddingVertical: 40 },
+  loadingText: { color: "#64748b", marginTop: 8 },
+  errorCard: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fecaca", borderRadius: 10, padding: 14 },
+  errorText: { color: "#991b1b", flex: 1 },
+  sectionTitle: { color: "#0f172a", fontSize: 16, fontWeight: "800", marginTop: 8, marginBottom: 10 },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 8 },
+  kpi: { width: "48%", minHeight: 112, borderRadius: 12, borderWidth: 1, borderColor: "#e2e8f0", backgroundColor: "#fff", padding: 12 },
+  kpiIcon: { width: 34, height: 34, borderRadius: 8, backgroundColor: "#eff6ff", alignItems: "center", justifyContent: "center", marginBottom: 8 },
+  kpiLabel: { color: "#64748b", fontSize: 11 },
+  kpiValue: { color: "#0f172a", fontSize: 24, fontWeight: "800", marginTop: 2 },
+  card: { backgroundColor: "#fff", borderRadius: 12, borderWidth: 1, borderColor: "#e2e8f0", padding: 14, marginTop: 8, marginBottom: 6 },
+  cardTitle: { color: "#0f172a", fontSize: 14, fontWeight: "800", marginBottom: 8 },
+  statusRow: { flexDirection: "row", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: "#f1f5f9", paddingVertical: 9 },
+  statusLabel: { color: "#475569", fontSize: 12, textTransform: "capitalize" },
+  statusCount: { color: "#0f172a", fontWeight: "800" },
+  emptyCard: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 12, backgroundColor: "#ecfdf5", borderWidth: 1, borderColor: "#a7f3d0", padding: 14 },
+  emptyText: { color: "#065f46", fontWeight: "700" },
+  attentionCard: { backgroundColor: "#fff", borderRadius: 12, borderWidth: 1, borderColor: "#e2e8f0", padding: 12, marginBottom: 8 },
+  attentionTitle: { color: "#0f172a", fontSize: 13, fontWeight: "800" },
+  attentionMeta: { color: "#b45309", fontSize: 11, marginTop: 3 },
+  attentionDesc: { color: "#64748b", fontSize: 12, marginTop: 5, lineHeight: 17 },
 });

@@ -182,6 +182,9 @@ export function emitRealTimeEvent(
     }
 
     // Complaint events: targeted emission only (never broadcast globally)
+    // Admin users are not restricted to one complaint department, so include
+    // the existing ADMIN role room in every complaint event.
+    io.to("role:ADMIN").emit(event, payload);
     if (options?.userId) {
       io.to(`user:${options.userId}`).emit(event, payload);
     }

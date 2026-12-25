@@ -3,8 +3,8 @@ import { getStoredAccessToken, setStoredAccessToken, clearStoredAuth } from "../
 import { API_ENDPOINTS } from "./endpoints";
 import { ApiResponse, ValidationErrorItem } from "./types";
 
-const RAW_API_URL = "http://192.168.43.174:5000/api/v1";
-// const RAW_API_URL = process.env.EXPO_PUBLIC_BACKEND_API || "http://192.168.43.174:5000/api/v1";
+// const RAW_API_URL = "http://192.168.43.174:5000/api/v1";
+const RAW_API_URL = process.env.EXPO_PUBLIC_BACKEND_API || "http://192.168.43.174:5000/api/v1";
 export const BASE_API_URL = RAW_API_URL.replace(/\/+$/, "");
 
 export const apiClient = axios.create({

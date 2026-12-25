@@ -12,6 +12,7 @@ import { publicRouter } from './routes/publicSchedule.routes.js';
 import { waterDispatchRouter } from './routes/waterDispatch.routes.js';
 import { complaintRouter } from './routes/complaint.routes.js';
 import { config, isProduction } from './config/env.js';
+import { adminAnalyticsRouter } from './routes/adminAnalytics.routes.js';
 
 const app = express()
 if (isProduction) {
@@ -53,6 +54,7 @@ app.use("/api/plumber/dispatches", waterDispatchRouter);
 
 // Complaint Management routes
 app.use("/api/v1/complaints", complaintRouter);
+app.use("/api/v1/admin/analytics", adminAnalyticsRouter);
 
 
 const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {

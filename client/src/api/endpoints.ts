@@ -52,4 +52,13 @@ export const API_ENDPOINTS = {
     NOTIFICATION_READ: (id: string) => `/complaints/notifications/${id}/read`,
     NOTIFICATIONS_READ_ALL: "/complaints/notifications/read-all",
   },
+  ADMIN_ANALYTICS: {
+    OVERVIEW: "/admin/analytics/overview",
+    WATER: "/admin/analytics/water-schedules",
+    COMPLAINTS: "/admin/analytics/complaints",
+    WARDS: "/admin/analytics/wards",
+    EMPLOYEES: "/admin/analytics/employees",
+    ATTENTION: "/admin/analytics/attention-required",
+    COMPLAINT_DETAIL: (id: string) => `/admin/analytics/complaints/${id}`,
+  },
 } as const;

@@ -37,7 +37,7 @@ import {
 } from "../../src/api/employee.api";
 import { useAuth } from "../../src/context/AuthContext";
 
-// Fallback municipal staff data to guarantee immediate rich UI experience
+// Employee records are loaded exclusively from the authenticated admin API.
 const INITIAL_STAFF_DATA: Array<{
   id: string;
   fullname: string;
@@ -48,69 +48,7 @@ const INITIAL_STAFF_DATA: Array<{
   role: string;
   status: "ACTIVE" | "PENDING" | "SUSPENDED";
   inviteDate?: string;
-}> = [
-  {
-    id: "seed-1",
-    fullname: "Rahul Patil",
-    employeeId: "EMP-0007",
-    email: "rahul.patil@muni.gov.in",
-    mobile_no: "+91 98234 56789",
-    department: "Water Department",
-    role: "Engineer",
-    status: "ACTIVE",
-  },
-  {
-    id: "seed-2",
-    fullname: "Amit Shinde",
-    employeeId: "EMP-0008",
-    email: "amit.shinde@muni.gov.in",
-    mobile_no: "+91 98450 12345",
-    department: "Water Department",
-    role: "Plumber",
-    status: "ACTIVE",
-  },
-  {
-    id: "seed-3",
-    fullname: "Sneha Deshmukh",
-    employeeId: "EMP-0009",
-    email: "sneha.d@muni.gov.in",
-    mobile_no: "+91 97654 32100",
-    department: "Sanitation Department",
-    role: "Officer",
-    status: "PENDING",
-    inviteDate: "Oct 26",
-  },
-  {
-    id: "seed-4",
-    fullname: "Vikram Gaikwad",
-    employeeId: "EMP-0004",
-    email: "vikram.g@muni.gov.in",
-    mobile_no: "+91 99221 44556",
-    department: "Administration",
-    role: "Senior Inspector",
-    status: "SUSPENDED",
-  },
-  {
-    id: "seed-5",
-    fullname: "Pooja Kulkarni",
-    employeeId: "EMP-0010",
-    email: "pooja.k@muni.gov.in",
-    mobile_no: "+91 98112 33445",
-    department: "Water Department",
-    role: "Laboratory Analyst",
-    status: "ACTIVE",
-  },
-  {
-    id: "seed-6",
-    fullname: "Ramesh Pawar",
-    employeeId: "EMP-0011",
-    email: "ramesh.p@muni.gov.in",
-    mobile_no: "+91 98223 99881",
-    department: "Sanitation Department",
-    role: "Field Supervisor",
-    status: "ACTIVE",
-  },
-];
+}> = [];
 
 export default function EmployeesScreen() {
   const router = useRouter();
@@ -139,15 +77,12 @@ export default function EmployeesScreen() {
           inviteDate: "Recent",
         }));
 
-        // Merge backend list with default seed items without duplicates by email/id
-        const existingEmails = new Set(mapped.map((m) => m.email.toLowerCase()));
-        const remainingSeeds = INITIAL_STAFF_DATA.filter(
-          (s) => !existingEmails.has(s.email.toLowerCase())
-        );
-        setEmployees([...mapped, ...remainingSeeds]);
+        setEmployees(mapped);
+      } else {
+        setEmployees([]);
       }
     } catch {
-      // Fallback cleanly to INITIAL_STAFF_DATA if backend call fails or during demo
+      setEmployees([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
