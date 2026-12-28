@@ -55,6 +55,7 @@ function StatusChip({ status }: { status: ComplaintStatus }) {
     PENDING: { bg: "#fef9c3", text: "#854d0e" },
     ASSIGNED: { bg: "#dbeafe", text: "#1d4ed8" },
     IN_PROGRESS: { bg: "#8df1e0", text: "#006b5f" },
+    RETURNED_TO_CLERK: { bg: "#e0e7ff", text: "#3730a3" },
     RESOLVED: { bg: "#dcfce7", text: "#166534" },
     REJECTED: { bg: "#fee2e2", text: "#991b1b" },
     CLOSED: { bg: "#f1f5f9", text: "#475569" },
@@ -83,6 +84,7 @@ const STATUS_TABS: Array<{ label: string; value: ComplaintStatus | "ALL" }> = [
   { label: "Pending", value: "PENDING" },
   { label: "Assigned", value: "ASSIGNED" },
   { label: "In Progress", value: "IN_PROGRESS" },
+  { label: "Returned to Clerk", value: "RETURNED_TO_CLERK" },
   { label: "Resolved", value: "RESOLVED" },
   { label: "Rejected", value: "REJECTED" },
 ];
@@ -93,7 +95,7 @@ export default function EmployeeComplaintsScreen() {
   const params = useLocalSearchParams<{ filterStatus?: string }>();
 
   const roleName = user?.role?.name?.trim().toUpperCase() || "";
-  const isClerk = roleName === "JUNIOR_CLERK" || roleName === "SENIOR_CLERK";
+  const isClerk = roleName === "CLERK";
   const isEngineerOrAdmin = roleName === "ENGINEER" || roleName === "ADMIN";
 
   const [activeTab, setActiveTab] = useState<ComplaintStatus | "ALL">(

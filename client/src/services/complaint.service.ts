@@ -17,6 +17,7 @@ export type ComplaintStatus =
   | "PENDING"
   | "ASSIGNED"
   | "IN_PROGRESS"
+  | "RETURNED_TO_CLERK"
   | "RESOLVED"
   | "REJECTED"
   | "CLOSED";
@@ -444,7 +445,7 @@ export const complaintService = {
 
   updateAssignmentStatus: async (
     complaintId: string,
-    status: "ACCEPTED" | "IN_PROGRESS" | "COMPLETED",
+    status: "ACCEPTED" | "IN_PROGRESS",
     remarks?: string
   ) => {
     const res = await apiClient.patch<ApiResponse<{ success: boolean }>>(
@@ -459,6 +460,7 @@ export const complaintService = {
     payload: {
       reportType: "INSPECTION" | "ENGINEER_INSTRUCTIONS" | "REPAIR_COMPLETION";
       content: string;
+      metadata?: Record<string, unknown>;
     }
   ) => {
     const res = await apiClient.post<ApiResponse<ComplaintReportItem>>(

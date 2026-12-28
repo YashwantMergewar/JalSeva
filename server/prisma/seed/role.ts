@@ -21,12 +21,8 @@ async function main() {
         description: "Manages water supply operations, schedules, complaints, and field activities."
       },
       {
-        name: "SENIOR_CLERK",
+        name: "CLERK",
         description: "Handles administrative processing, complaints, service applications, and reports."
-      },
-      {
-        name: "JUNIOR_CLERK",
-        description: "Handles complaint registration, service applications, and administrative support."
       },
       {
         name: "PLUMBER",

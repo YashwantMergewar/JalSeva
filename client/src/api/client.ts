@@ -24,6 +24,11 @@ let failedQueue: Array<{
   reject: (error: unknown) => void;
 }> = [];
 
+let authFailureListener: (() => void) | null = null;
+export function setAuthFailureListener(listener: (() => void) | null): void {
+  authFailureListener = listener;
+}
+
 const processQueue = (error: unknown, token: string | null = null) => {
   failedQueue.forEach((prom) => {
     if (error) {
@@ -41,7 +46,11 @@ apiClient.interceptors.request.use(
     try {
       const token = await getStoredAccessToken();
       if (token && config.headers) {
-        config.headers.Authorization = `Bearer ${token}`;
+        if (typeof config.headers.set === "function") {
+          config.headers.set("Authorization", `Bearer ${token}`);
+        } else {
+          config.headers.Authorization = `Bearer ${token}`;
+        }
       }
     } catch {
       // Continue without token if storage access fails
@@ -100,6 +109,7 @@ apiClient.interceptors.response.use(
       } catch (refreshErr) {
         processQueue(refreshErr, null);
         await clearStoredAuth();
+        authFailureListener?.();
         return Promise.reject(refreshErr);
       } finally {
         isRefreshing = false;

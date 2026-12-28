@@ -369,7 +369,7 @@ export async function getEmployeeAnalytics() {
     }),
   ]);
 
-  const roleCounts = { ENGINEER: 0, PLUMBER: 0, JUNIOR_CLERK: 0, SENIOR_CLERK: 0, ADMIN: 0 };
+  const roleCounts = { ENGINEER: 0, PLUMBER: 0, CLERK: 0, ADMIN: 0 };
   for (const row of roleRows) {
     const role = row.role?.name as keyof typeof roleCounts | undefined;
     if (role && role in roleCounts) roleCounts[role] += 1;
@@ -411,7 +411,7 @@ export async function getEmployeeAnalytics() {
   }
 
   return {
-    summary: { activeEmployees, engineers: roleCounts.ENGINEER, plumbers: roleCounts.PLUMBER, clerks: roleCounts.JUNIOR_CLERK + roleCounts.SENIOR_CLERK },
+    summary: { activeEmployees, engineers: roleCounts.ENGINEER, plumbers: roleCounts.PLUMBER, clerks: roleCounts.CLERK },
     roleCounts,
     employees: Array.from(employees.values()),
   };

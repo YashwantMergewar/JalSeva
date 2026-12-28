@@ -19,16 +19,14 @@ async function isSecureStoreAvailable(): Promise<boolean> {
  * Strictly avoids localStorage.
  */
 export async function setSecureItem(key: string, value: string): Promise<void> {
+  memoryStore.set(key, value);
   try {
     const available = await isSecureStoreAvailable();
     if (available) {
       await SecureStore.setItemAsync(key, value);
-    } else {
-      memoryStore.set(key, value);
     }
-  } catch (error) {
-    // If native keychain throws, keep in memory to prevent app crash
-    memoryStore.set(key, value);
+  } catch {
+    // Kept in memoryStore above
   }
 }
 
@@ -36,14 +34,18 @@ export async function setSecureItem(key: string, value: string): Promise<void> {
  * Retrieves an item from expo-secure-store.
  */
 export async function getSecureItem(key: string): Promise<string | null> {
+  const cached = memoryStore.get(key);
+  if (cached) return cached;
   try {
     const available = await isSecureStoreAvailable();
     if (available) {
-      return await SecureStore.getItemAsync(key);
+      const value = await SecureStore.getItemAsync(key);
+      if (value) memoryStore.set(key, value);
+      return value;
     }
-    return memoryStore.get(key) ?? null;
-  } catch (error) {
-    return memoryStore.get(key) ?? null;
+    return null;
+  } catch {
+    return null;
   }
 }
 

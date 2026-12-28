@@ -22,6 +22,7 @@ import {
   setStoredAccessToken,
   setStoredUser,
 } from "../utils/storage";
+import { setAuthFailureListener } from "../api/client";
 
 interface AuthContextValue {
   user: User | null;
@@ -77,6 +78,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     initializeAuth();
+    setAuthFailureListener(() => {
+      setAccessToken(null);
+      setUser(null);
+    });
+    return () => {
+      setAuthFailureListener(null);
+    };
   }, [initializeAuth]);
 
   const login = async (credentials: LoginPayload): Promise<AuthResponseData> => {

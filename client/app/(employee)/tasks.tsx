@@ -22,13 +22,9 @@ import {
 import { useRouter } from "expo-router";
 import { useAuth } from "../../src/context/AuthContext";
 import { complaintService, AssignedComplaintRecord } from "../../src/services/complaint.service";
+import { getApiErrorMessage } from "../../src/api/client";
 import { waterScheduleService, PlumberDispatch } from "../../src/services/waterSchedule.service";
-import {
-  employeeService,
-  EmployeeTask,
-  ComplaintPriority,
-  TaskStatus,
-} from "../../src/services/employee.service";
+import { EmployeeTask, ComplaintPriority, TaskStatus } from "../../src/services/employee.service";
 
 // ─── Priority Config ──────────────────────────────────────────────────────────
 const priorityConfig: Record<
@@ -66,18 +62,15 @@ const sp = StyleSheet.create({
 // ─── Task Card ────────────────────────────────────────────────────────────────
 function TaskCard({
   task,
-  onStartWork,
   onViewRoute,
   onPress,
 }: {
   task: EmployeeTask;
-  onStartWork: () => void;
   onViewRoute: () => void;
   onPress: () => void;
 }) {
   const pc = priorityConfig[task.priority] ?? priorityConfig.Medium;
   const isUrgent = task.priority === "Urgent" || task.priority === "High";
-  const canStart = task.status === "Assigned";
 
   return (
     <Pressable
@@ -118,14 +111,8 @@ function TaskCard({
 
       {/* Buttons */}
       <View style={styles.btnRow}>
-        {canStart && (
-          <Pressable style={styles.startBtn} onPress={onStartWork}>
-            <Play size={14} color="#fff" strokeWidth={2.5} fill="#fff" />
-            <Text style={styles.startBtnText}>Start Work</Text>
-          </Pressable>
-        )}
         <Pressable
-          style={[styles.routeBtn, canStart ? { flex: 1 } : { flex: 1 }]}
+          style={[styles.routeBtn, { flex: 1 }]}
           onPress={onViewRoute}
         >
           <Navigation size={14} color="#374151" strokeWidth={2} />
@@ -139,9 +126,10 @@ function TaskCard({
 // ─── Main Screen ─────────────────────────────────────────────────────────────
 export default function MyTasksScreen() {
   const { user } = useAuth();
-  const isPlumber = user?.role?.name?.trim().toUpperCase() === "PLUMBER";
+  const roleName = user?.role?.name?.trim().toUpperCase();
+  const isPlumber = roleName === "PLUMBER";
 
-  return isPlumber ? <PlumberAssignedTasksScreen /> : <StaffTasksScreen />;
+  return isPlumber ? <PlumberAssignedTasksScreen /> : <StaffTasksScreen isClerk={roleName === "CLERK"} />;
 }
 
 function PlumberAssignedTasksScreen() {
@@ -205,11 +193,12 @@ function PlumberAssignedTasksScreen() {
   );
 }
 
-function StaffTasksScreen() {
+function StaffTasksScreen({ isClerk }: { isClerk: boolean }) {
   const router = useRouter();
   const [tasks, setTasks] = useState<EmployeeTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   const today = new Date().toLocaleDateString("en-IN", {
     month: "short",
@@ -218,44 +207,47 @@ function StaffTasksScreen() {
   });
 
   const loadTasks = useCallback(async () => {
+    setLoadError("");
     try {
-      const data = await employeeService.getTasks();
-      setTasks(data);
-    } catch {
+      const response = isClerk
+        ? await complaintService.getClerkComplaints({ limit: 100 })
+        : await complaintService.getEngineerComplaints({ limit: 100 });
+      const activeComplaints = response.complaints.filter((complaint) =>
+        ["PENDING", "ASSIGNED", "IN_PROGRESS", "RETURNED_TO_CLERK"].includes(complaint.status)
+      );
+      setTasks(activeComplaints.map((complaint) => ({
+        id: complaint.id,
+        complaintNumber: complaint.referenceNumber,
+        type: complaint.category?.name || "Municipal complaint",
+        priority: complaint.priority.charAt(0) + complaint.priority.slice(1).toLowerCase() as ComplaintPriority,
+        status: (
+          complaint.status === "IN_PROGRESS"
+            ? "In Progress"
+            : complaint.status === "RETURNED_TO_CLERK"
+              ? "Field Report Submitted"
+              : "Assigned"
+        ) as TaskStatus,
+        location: complaint.locationArea,
+        ward: complaint.ward?.name || "Ward not specified",
+        assignedTo: complaint.assignments?.[0]?.assignee?.fullname || "Awaiting assignment",
+        scheduledDate: complaint.createdAt,
+      })));
+    } catch (error) {
+      const message = getApiErrorMessage(error, "Unable to load complaints.");
+      console.error("[EmployeeTasksScreen] Failed to load complaint tasks:", error);
+      setLoadError(message);
       setTasks([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [isClerk]);
 
   useEffect(() => { loadTasks(); }, [loadTasks]);
 
   const onRefresh = () => {
     setRefreshing(true);
     loadTasks();
-  };
-
-  const handleStartWork = async (taskId: string, taskType: string) => {
-    Alert.alert(
-      "Start Work",
-      `Start work on "${taskType}"?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Start",
-          onPress: async () => {
-            const updated = await employeeService.updateTaskStatus(taskId, "In Progress");
-            if (updated) {
-              setTasks((prev) =>
-                prev.map((t) => (t.id === taskId ? { ...t, status: "In Progress" } : t))
-              );
-              Alert.alert("Work Started", "Task status updated to In Progress.");
-            }
-          },
-        },
-      ]
-    );
   };
 
   const handleViewRoute = (task: EmployeeTask) => {
@@ -269,7 +261,7 @@ function StaffTasksScreen() {
   const handleTaskPress = (task: EmployeeTask) => {
     router.push({
       pathname: "/(employee)/complaint-detail" as any,
-      params: { id: task.complaintNumber },
+      params: { id: task.id },
     });
   };
 
@@ -332,18 +324,25 @@ function StaffTasksScreen() {
         >
           {tasks.length === 0 ? (
             <View style={styles.emptyState}>
-              <CheckCircle2 size={48} color="#d1d5db" strokeWidth={1.5} />
-              <Text style={styles.emptyTitle}>All caught up!</Text>
-              <Text style={styles.emptySubtitle}>
-                No tasks assigned for today.
-              </Text>
+              {loadError ? (
+                <>
+                  <AlertTriangle size={40} color="#dc2626" strokeWidth={1.5} />
+                  <Text style={styles.emptyTitle}>Unable to load complaints</Text>
+                  <Text style={styles.emptySubtitle}>{loadError}</Text>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={48} color="#d1d5db" strokeWidth={1.5} />
+                  <Text style={styles.emptyTitle}>All caught up!</Text>
+                  <Text style={styles.emptySubtitle}>No active complaints to review.</Text>
+                </>
+              )}
             </View>
           ) : (
             tasks.map((task) => (
               <TaskCard
                 key={task.id}
                 task={task}
-                onStartWork={() => handleStartWork(task.id, task.type)}
                 onViewRoute={() => handleViewRoute(task)}
                 onPress={() => handleTaskPress(task)}
               />

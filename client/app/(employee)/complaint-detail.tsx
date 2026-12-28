@@ -41,6 +41,7 @@ function StatusBadge({ status }: { status: ComplaintStatus }) {
     PENDING: { bg: "#fef9c3", text: "#854d0e" },
     ASSIGNED: { bg: "#dbeafe", text: "#1d4ed8" },
     IN_PROGRESS: { bg: "#8df1e0", text: "#006b5f" },
+    RETURNED_TO_CLERK: { bg: "#e0e7ff", text: "#3730a3" },
     RESOLVED: { bg: "#dcfce7", text: "#166534" },
     REJECTED: { bg: "#fee2e2", text: "#991b1b" },
     CLOSED: { bg: "#f1f5f9", text: "#475569" },
@@ -121,6 +122,107 @@ function ActionModal({
               <Text style={modal.submitText}>{submitLabel}</Text>
             </Pressable>
           </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function ReportModal({
+  visible,
+  onClose,
+  onSubmit,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onSubmit: (payload: {
+    findings: string;
+    workPerformed: string;
+    fieldCondition: "RESOLVED" | "FOLLOW_UP_REQUIRED";
+    remarks: string;
+  }) => void;
+}) {
+  const [findings, setFindings] = useState("");
+  const [workPerformed, setWorkPerformed] = useState("");
+  const [remarks, setRemarks] = useState("");
+  const [fieldCondition, setFieldCondition] = useState<"RESOLVED" | "FOLLOW_UP_REQUIRED">("RESOLVED");
+  const [error, setError] = useState("");
+
+  const submit = () => {
+    if (findings.trim().length < 10 || workPerformed.trim().length < 10) {
+      setError("Inspection findings and work performed must each contain at least 10 characters.");
+      return;
+    }
+    onSubmit({
+      findings: findings.trim(),
+      workPerformed: workPerformed.trim(),
+      fieldCondition,
+      remarks: remarks.trim(),
+    });
+    setFindings("");
+    setWorkPerformed("");
+    setRemarks("");
+    setError("");
+    onClose();
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="slide">
+      <View style={modal.overlay}>
+        <View style={[modal.sheet, { maxHeight: "88%" }]}>
+          <ScrollView showsVerticalScrollIndicator={false}>
+            <Text style={modal.title}>Submit Activity Report & Return to Clerk</Text>
+            <Text style={modal.label}>Inspection Findings *</Text>
+            <TextInput
+              style={[modal.input, modal.inputMulti]}
+              placeholder="Describe the observed condition..."
+              placeholderTextColor="#94a3b8"
+              value={findings}
+              onChangeText={setFindings}
+              multiline
+              textAlignVertical="top"
+            />
+            <Text style={modal.label}>Work Performed *</Text>
+            <TextInput
+              style={[modal.input, modal.inputMulti]}
+              placeholder="Describe repair or inspection work..."
+              placeholderTextColor="#94a3b8"
+              value={workPerformed}
+              onChangeText={setWorkPerformed}
+              multiline
+              textAlignVertical="top"
+            />
+            <Text style={modal.label}>Current Field Condition</Text>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+              {([
+                ["RESOLVED", "Issue resolved in field"],
+                ["FOLLOW_UP_REQUIRED", "Follow-up required"],
+              ] as const).map(([value, label]) => (
+                <Pressable
+                  key={value}
+                  style={[modal.typeChip, fieldCondition === value && modal.typeChipActive]}
+                  onPress={() => setFieldCondition(value)}
+                >
+                  <Text style={[modal.typeChipText, fieldCondition === value && modal.typeChipTextActive]}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={modal.label}>Additional Remarks</Text>
+            <TextInput
+              style={[modal.input, modal.inputMulti]}
+              placeholder="Optional remarks..."
+              placeholderTextColor="#94a3b8"
+              value={remarks}
+              onChangeText={setRemarks}
+              multiline
+              textAlignVertical="top"
+            />
+            {error ? <Text style={modal.error}>{error}</Text> : null}
+            <View style={modal.actions}>
+              <Pressable style={modal.cancelBtn} onPress={onClose}><Text style={modal.cancelText}>Cancel</Text></Pressable>
+              <Pressable style={modal.submitBtn} onPress={submit}><Text style={modal.submitText}>Submit & Return</Text></Pressable>
+            </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -370,7 +472,7 @@ export default function ComplaintDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const roleName = user?.role?.name?.trim().toUpperCase() || "";
-  const isClerk = roleName === "JUNIOR_CLERK" || roleName === "SENIOR_CLERK";
+  const isClerk = roleName === "CLERK";
   const isEngineer = roleName === "ENGINEER";
   const isAdmin = roleName === "ADMIN";
   const canManageAssignments = isClerk || isAdmin;
@@ -378,18 +480,30 @@ export default function ComplaintDetailScreen() {
   const canResolveOrReject = isClerk;
 
   const [complaint, setComplaint] = useState<ComplaintItem | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [staff, setStaff] = useState<DepartmentStaffMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingStaff, setLoadingStaff] = useState(false);
+  const latestRequestIdRef = React.useRef(0);
 
   const [showAssign, setShowAssign] = useState(false);
   const [showResolve, setShowResolve] = useState(false);
   const [showReject, setShowReject] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
+  const [showReport, setShowReport] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
-  const loadComplaint = useCallback(async () => {
+  const loadComplaint = useCallback(async (showSpinner = false) => {
+    const requestId = ++latestRequestIdRef.current;
+    setLoadError("");
+    if (showSpinner) {
+      setLoading(true);
+    }
     if (!id) {
+      const message = "A complaint ID was not provided.";
+      console.error("[ComplaintDetailScreen] Complaint lookup failed:", message);
+      setLoadError(message);
+      setComplaint(null);
       setLoading(false);
       return;
     }
@@ -404,17 +518,63 @@ export default function ComplaintDetailScreen() {
         const match = assigned.assignments.find((a) => a.complaint?.id === id);
         if (match?.complaint) {
           const events = await complaintService.getComplaintTimeline(id);
-          data = { ...match.complaint, events };
+          const syntheticAssignment = user
+            ? [
+                {
+                  id: match.id,
+                  assignmentType: match.assignmentType,
+                  status: match.status,
+                  assignedAt: match.assignedAt,
+                  remarks: match.remarks ?? null,
+                  assignee: {
+                    id: user.id,
+                    fullname: user.fullname,
+                    role: user.role ?? null,
+                  },
+                },
+              ]
+            : [];
+          data = {
+            ...match.complaint,
+            assignments: match.complaint.assignments?.length
+              ? match.complaint.assignments
+              : syntheticAssignment,
+            events,
+          };
         }
+      }
+      if (requestId !== latestRequestIdRef.current) return;
+      if (!data) {
+        const message = `No complaint was found for ID "${id}".`;
+        console.error("[ComplaintDetailScreen] Complaint not found:", {
+          complaintId: id,
+          role: roleName || "unknown",
+        });
+        setLoadError(message);
       }
       setComplaint(data);
     } catch (error) {
-      console.warn("[ComplaintDetailScreen] Failed to load complaint:", error);
+      if (requestId !== latestRequestIdRef.current) return;
+      console.error("[ComplaintDetailScreen] Failed to load complaint:", {
+        complaintId: id,
+        role: roleName || "unknown",
+        error,
+      });
+      setLoadError(getApiErrorMessage(error, "Unable to load complaint details."));
       setComplaint(null);
     } finally {
-      setLoading(false);
+      if (requestId === latestRequestIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, [id, isClerk, isEngineer, isAdmin]);
+  }, [id, isClerk, isEngineer, isAdmin, roleName, user]);
+
+  useEffect(() => {
+    setComplaint(null);
+    setLoadError("");
+    setLoading(true);
+    void loadComplaint(true);
+  }, [loadComplaint]);
 
   useEffect(() => {
     loadComplaint();
@@ -509,7 +669,7 @@ export default function ComplaintDetailScreen() {
     }
   };
 
-  const handleUpdateMyAssignment = async (nextStatus: "ACCEPTED" | "IN_PROGRESS" | "COMPLETED") => {
+  const handleUpdateMyAssignment = async (nextStatus: "ACCEPTED" | "IN_PROGRESS") => {
     if (!complaint) return;
     setActionLoading(true);
     try {
@@ -523,7 +683,35 @@ export default function ComplaintDetailScreen() {
     }
   };
 
-  if (loading) {
+  const handleSubmitReport = async (payload: {
+    findings: string;
+    workPerformed: string;
+    fieldCondition: "RESOLVED" | "FOLLOW_UP_REQUIRED";
+    remarks: string;
+  }) => {
+    if (!complaint) return;
+    setActionLoading(true);
+    try {
+      await complaintService.submitReport(complaint.id, {
+        reportType: myAssignment?.assignmentType === "REPAIR" ? "REPAIR_COMPLETION" : "INSPECTION",
+        content: `Inspection findings: ${payload.findings}\n\nWork performed: ${payload.workPerformed}\n\nAdditional remarks: ${payload.remarks || "None"}`,
+        metadata: {
+          findings: payload.findings,
+          workPerformed: payload.workPerformed,
+          fieldCondition: payload.fieldCondition,
+          remarks: payload.remarks,
+        },
+      });
+      await loadComplaint();
+      Alert.alert("Returned to Clerk", "Your activity report was submitted and the complaint was returned for administrative review.");
+    } catch (err) {
+      Alert.alert("Report Failed", getApiErrorMessage(err));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  if (loading || (complaint && complaint.id !== id)) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
         <View style={styles.header}>
@@ -548,7 +736,10 @@ export default function ComplaintDetailScreen() {
           <Text style={styles.headerTitle}>Complaint Detail</Text>
         </View>
         <View style={styles.loadingCenter}>
-          <Text style={styles.errorText}>Complaint not found.</Text>
+          <Text style={styles.errorText}>{loadError || "Complaint could not be loaded."}</Text>
+          <Pressable style={styles.retryBtn} onPress={() => router.back()}>
+            <Text style={styles.retryText}>Go back</Text>
+          </Pressable>
         </View>
       </SafeAreaView>
     );
@@ -746,18 +937,31 @@ export default function ComplaintDetailScreen() {
               </Pressable>
             )}
 
-            {myAssignment && myAssignment.status === "IN_PROGRESS" && (
-              <Pressable
-                style={[styles.assignBtn, { backgroundColor: "#16a34a" }]}
-                onPress={() => handleUpdateMyAssignment("COMPLETED")}
-                disabled={actionLoading}
-              >
-                <CheckCircle2 size={16} color="#fff" strokeWidth={2} />
-                <Text style={styles.assignBtnText}>Mark Task Completed</Text>
-              </Pressable>
-            )}
+1            {myAssignment &&
+              (myAssignment.status === "ASSIGNED" ||
+                myAssignment.status === "ACCEPTED" ||
+                myAssignment.status === "IN_PROGRESS") && (
+                <Pressable
+                  style={[
+                    styles.assignBtn,
+                    {
+                      backgroundColor:
+                        myAssignment.status === "IN_PROGRESS" ? "#16a34a" : "#94a3b8",
+                    },
+                  ]}
+                  onPress={() => setShowReport(true)}
+                  disabled={actionLoading || myAssignment.status !== "IN_PROGRESS"}
+                >
+                  <CheckCircle2 size={16} color="#fff" strokeWidth={2} />
+                  <Text style={styles.assignBtnText}>
+                    {myAssignment.status === "IN_PROGRESS"
+                      ? "Submit Report & Return to Clerk"
+                      : "Submit Report & Return to Clerk (Start work first)"}
+                  </Text>
+                </Pressable>
+              )}
 
-            {canManageAssignments && (
+            {canManageAssignments && complaint.status === "PENDING" && (
               <Pressable
                 style={styles.assignBtn}
                 onPress={openAssignModal}
@@ -779,7 +983,7 @@ export default function ComplaintDetailScreen() {
               </Pressable>
             )}
 
-            {canResolveOrReject && (
+            {canResolveOrReject && complaint.status === "RETURNED_TO_CLERK" && (
               <View style={styles.actionsRow}>
                 <Pressable
                   style={[styles.actionOutline, { borderColor: "#dc2626", backgroundColor: "#fef2f2" }]}
@@ -822,6 +1026,12 @@ export default function ComplaintDetailScreen() {
         staff={staff}
         loadingStaff={loadingStaff}
         onAssign={handleAssign}
+      />
+
+      <ReportModal
+        visible={showReport}
+        onClose={() => setShowReport(false)}
+        onSubmit={handleSubmitReport}
       />
 
       <ActionModal
@@ -888,8 +1098,10 @@ const styles = StyleSheet.create({
   backBtn: { padding: 6 },
   headerTitle: { fontSize: 16, fontWeight: "700", color: "#0040a1" },
 
-  loadingCenter: { flex: 1, justifyContent: "center", alignItems: "center" },
-  errorText: { fontSize: 15, color: "#94a3b8" },
+  loadingCenter: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 12 },
+  errorText: { fontSize: 15, color: "#991b1b", textAlign: "center" },
+  retryBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: 16, borderRadius: 8, backgroundColor: "#0040a1" },
+  retryText: { color: "#ffffff", fontSize: 14, fontWeight: "600" },
 
   scroll: { flex: 1 },
   scrollContent: { padding: 14 },

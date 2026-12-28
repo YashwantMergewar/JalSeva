@@ -29,7 +29,7 @@ export const reassignComplaintSchema = z.object({
 });
 
 export const updateAssignmentStatusSchema = z.object({
-  status: z.enum(["ACCEPTED", "IN_PROGRESS", "COMPLETED"]),
+  status: z.enum(["ACCEPTED", "IN_PROGRESS"]),
   remarks: z.string().max(500).optional(),
 });
 
@@ -48,7 +48,7 @@ export const rejectComplaintSchema = z.object({
 });
 
 export const complaintListQuerySchema = z.object({
-  status: z.enum(["PENDING", "ASSIGNED", "IN_PROGRESS", "RESOLVED", "REJECTED", "CLOSED"]).optional(),
+  status: z.enum(["PENDING", "ASSIGNED", "IN_PROGRESS", "RETURNED_TO_CLERK", "RESOLVED", "REJECTED", "CLOSED"]).optional(),
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
   categoryId: z.string().uuid().optional(),
   wardId: z.string().uuid().optional(),

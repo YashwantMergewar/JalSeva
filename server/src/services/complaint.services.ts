@@ -569,6 +569,10 @@ export async function assignComplaintService(
     throw new ApiError(404, "Complaint not found");
   }
 
+  if (complaint.status !== "PENDING") {
+    throw new ApiError(400, "Only pending complaints can be assigned to a Plumber");
+  }
+
   if (!departmentIds.includes(complaint.departmentId)) {
     throw new ApiError(403, "You do not have access to this department's complaints");
   }
@@ -599,37 +603,39 @@ export async function assignComplaintService(
     throw new ApiError(400, "Complaint inspections and repairs can only be assigned to plumbers");
   }
 
-  const assignment = await prisma.complaintAssignment.create({
-    data: {
-      complaintId,
-      assignedTo: data.assignedTo,
-      assignedBy: clerkId,
-      assignmentType: data.assignmentType,
-      status: "ASSIGNED",
-      remarks: data.remarks ?? null,
-    },
-  });
+  const assignment = await prisma.$transaction(async (tx) => {
+    const createdAssignment = await tx.complaintAssignment.create({
+      data: {
+        complaintId,
+        assignedTo: data.assignedTo,
+        assignedBy: clerkId,
+        assignmentType: data.assignmentType,
+        status: "ASSIGNED",
+        remarks: data.remarks ?? null,
+      },
+    });
 
-  if (complaint.status === "PENDING") {
-    await prisma.complaint.update({
+    await tx.complaint.update({
       where: { id: complaintId },
       data: { status: "ASSIGNED" },
     });
-  }
 
-  await prisma.complaintEvent.create({
-    data: {
-      complaintId,
-      eventType: "ASSIGNED",
-      description: `${data.assignmentType} assignment: ${assignee.fullname} (${assignee.role?.name || "Unknown"})`,
-      performedBy: clerkId,
-      metadata: {
-        assignmentId: assignment.id,
-        assignmentType: data.assignmentType,
-        assigneeName: assignee.fullname,
-        assigneeRole: assignee.role?.name,
+    await tx.complaintEvent.create({
+      data: {
+        complaintId,
+        eventType: "ASSIGNED",
+        description: `${data.assignmentType} assignment: ${assignee.fullname} (${assignee.role?.name || "Unknown"})`,
+        performedBy: clerkId,
+        metadata: {
+          assignmentId: createdAssignment.id,
+          assignmentType: data.assignmentType,
+          assigneeName: assignee.fullname,
+          assigneeRole: assignee.role?.name,
+        },
       },
-    },
+    });
+
+    return createdAssignment;
   });
 
   await prisma.notification.create({
@@ -699,7 +705,7 @@ export async function reassignComplaintService(
 ) {
   const complaint = await prisma.complaint.findUnique({
     where: { id: complaintId },
-    select: { id: true, departmentId: true, referenceNumber: true, citizenId: true },
+    select: { id: true, status: true, departmentId: true, referenceNumber: true, citizenId: true },
   });
 
   if (!complaint) {
@@ -710,6 +716,10 @@ export async function reassignComplaintService(
     throw new ApiError(403, "You do not have access to this department's complaints");
   }
 
+  if (complaint.status === "RETURNED_TO_CLERK" || ["RESOLVED", "REJECTED", "CLOSED"].includes(complaint.status)) {
+    throw new ApiError(400, "This complaint can no longer be reassigned");
+  }
+
   const existingAssignment = await prisma.complaintAssignment.findUnique({
     where: { id: data.assignmentId },
     include: { assignee: { select: { fullname: true } } },
@@ -717,6 +727,10 @@ export async function reassignComplaintService(
 
   if (!existingAssignment || existingAssignment.complaintId !== complaintId) {
     throw new ApiError(404, "Assignment not found for this complaint");
+  }
+
+  if (existingAssignment.status === "COMPLETED" || existingAssignment.status === "CANCELLED") {
+    throw new ApiError(400, "Completed or cancelled assignments cannot be reassigned");
   }
 
   if (existingAssignment.unassignedAt) {
@@ -895,7 +909,7 @@ export async function updateAssignmentStatusService(
   const validTransitions: Record<string, string[]> = {
     ASSIGNED: ["ACCEPTED"],
     ACCEPTED: ["IN_PROGRESS"],
-    IN_PROGRESS: ["COMPLETED"],
+    IN_PROGRESS: [],
   };
 
   const allowed = validTransitions[assignment.status] || [];
@@ -906,7 +920,6 @@ export async function updateAssignmentStatusService(
   const updateData: Prisma.ComplaintAssignmentUpdateInput = { status: data.status };
   if (data.status === "ACCEPTED") updateData.acceptedAt = new Date();
   if (data.status === "IN_PROGRESS") updateData.startedAt = new Date();
-  if (data.status === "COMPLETED") updateData.completedAt = new Date();
 
   await prisma.complaintAssignment.update({
     where: { id: assignment.id },
@@ -1000,67 +1013,135 @@ export async function submitComplaintReportService(
   employeeId: string,
   data: SubmitReportInput
 ) {
-  const complaint = await prisma.complaint.findUnique({
-    where: { id: complaintId },
-    select: { id: true, referenceNumber: true, citizenId: true, departmentId: true },
-  });
+  return prisma.$transaction(async (tx) => {
+    const complaint = await tx.complaint.findUnique({
+      where: { id: complaintId },
+      select: {
+        id: true,
+        status: true,
+        referenceNumber: true,
+        citizenId: true,
+        departmentId: true,
+      },
+    });
 
-  if (!complaint) {
-    throw new ApiError(404, "Complaint not found");
-  }
-
-  const assignment = await prisma.complaintAssignment.findFirst({
-    where: {
-      complaintId,
-      assignedTo: employeeId,
-      unassignedAt: null,
-    },
-  });
-
-  if (!assignment) {
-    throw new ApiError(403, "You are not assigned to this complaint");
-  }
-
-  const report = await prisma.complaintReport.create({
-    data: {
-      complaintId,
-      reportType: data.reportType,
-      content: data.content,
-      metadata: (data.metadata as Prisma.InputJsonValue) ?? undefined,
-      createdBy: employeeId,
-    },
-  });
-
-  const eventTypeMap: Record<string, ComplaintEventType> = {
-    INSPECTION: "INSPECTION_SUBMITTED",
-    ENGINEER_INSTRUCTIONS: "ENGINEER_INSTRUCTIONS",
-    REPAIR_COMPLETION: "REPAIR_COMPLETED",
-  };
-
-  await prisma.complaintEvent.create({
-    data: {
-      complaintId,
-      eventType: eventTypeMap[data.reportType] || "NOTE_ADDED",
-      description: `${data.reportType.replace(/_/g, " ")} report submitted`,
-      performedBy: employeeId,
-      metadata: { reportId: report.id },
-    },
-  });
-
-  emitRealTimeEvent(
-    "complaint:reportSubmitted",
-    {
-      complaintId,
-      referenceNumber: complaint.referenceNumber,
-      reportType: data.reportType,
-    },
-    {
-      departmentId: complaint.departmentId,
-      userId: complaint.citizenId,
+    if (!complaint) {
+      throw new ApiError(404, "Complaint not found");
     }
-  );
 
-  return report;
+    if (["RESOLVED", "REJECTED", "CLOSED"].includes(complaint.status)) {
+      throw new ApiError(400, "Finalized complaints cannot receive a handover report");
+    }
+
+    if (complaint.status === "RETURNED_TO_CLERK") {
+      throw new ApiError(409, "This complaint has already been returned to the Clerk");
+    }
+
+    const assignment = await tx.complaintAssignment.findFirst({
+      where: {
+        complaintId,
+        assignedTo: employeeId,
+        unassignedAt: null,
+      },
+    });
+
+    if (!assignment) {
+      throw new ApiError(403, "You are not the active Plumber assigned to this complaint");
+    }
+
+    if (assignment.status === "COMPLETED" || assignment.status === "CANCELLED") {
+      throw new ApiError(409, "This assignment has already been handed over or cancelled");
+    }
+
+    const existingReport = await tx.complaintReport.findFirst({
+      where: {
+        complaintId,
+        createdBy: employeeId,
+        reportType: { in: ["INSPECTION", "REPAIR_COMPLETION"] },
+      },
+    });
+    if (existingReport) {
+      throw new ApiError(409, "The activity report for this assignment has already been submitted");
+    }
+
+    const report = await tx.complaintReport.create({
+      data: {
+        complaintId,
+        reportType: data.reportType,
+        content: data.content,
+        metadata: (data.metadata as Prisma.InputJsonValue) ?? undefined,
+        createdBy: employeeId,
+      },
+    });
+
+    await tx.complaintAssignment.update({
+      where: { id: assignment.id },
+      data: {
+        status: "COMPLETED",
+        completedAt: new Date(),
+      },
+    });
+
+    await tx.complaint.update({
+      where: { id: complaintId },
+      data: { status: "RETURNED_TO_CLERK" },
+    });
+
+    await tx.complaintEvent.create({
+      data: {
+        complaintId,
+        eventType: "INSPECTION_SUBMITTED",
+        description: `${data.reportType.replace(/_/g, " ")} report submitted; complaint returned to Clerk`,
+        performedBy: employeeId,
+        metadata: { reportId: report.id, assignmentId: assignment.id },
+      },
+    });
+
+    await tx.notification.create({
+      data: {
+        referenceId: complaintId,
+        userId: assignment.assignedBy,
+        title: "Complaint Returned for Review",
+        message: `Complaint ${complaint.referenceNumber} was returned by the Plumber with an activity report.`,
+        type: "COMPLAINT_UPDATE",
+      },
+    });
+
+    return { report, complaint };
+  }).then(async (result) => {
+    await sendPushNotificationToUser(
+      result.complaint.citizenId,
+      "Complaint Update",
+      `Your complaint ${result.complaint.referenceNumber} has been returned to the Clerk for review.`,
+      { complaintId, route: "/(citizen)/complaint-details" }
+    );
+
+    emitRealTimeEvent(
+      "complaint:reportSubmitted",
+      {
+        complaintId,
+        referenceNumber: result.complaint.referenceNumber,
+        status: "RETURNED_TO_CLERK",
+        reportId: result.report.id,
+      },
+      {
+        departmentId: result.complaint.departmentId,
+        userId: result.complaint.citizenId,
+      }
+    );
+
+    emitRealTimeEvent(
+      "complaint:statusChanged",
+      {
+        complaintId,
+        referenceNumber: result.complaint.referenceNumber,
+        newStatus: "RETURNED_TO_CLERK",
+      },
+      { departmentId: result.complaint.departmentId }
+    );
+
+    return result.report;
+  });
 }
 
 // ==========================================
@@ -1085,8 +1166,23 @@ export async function resolveComplaintService(
     throw new ApiError(403, "You do not have access to this department's complaints");
   }
 
-  if (complaint.status === "RESOLVED" || complaint.status === "CLOSED") {
-    throw new ApiError(400, "Complaint is already resolved or closed");
+  if (complaint.status !== "RETURNED_TO_CLERK") {
+    throw new ApiError(400, "Complaint can only be resolved after it is returned by the assigned Plumber");
+  }
+
+  const [completedAssignment, handoverReport] = await Promise.all([
+    prisma.complaintAssignment.findFirst({
+      where: { complaintId, status: "COMPLETED", unassignedAt: null },
+      select: { id: true },
+    }),
+    prisma.complaintReport.findFirst({
+      where: { complaintId, reportType: { in: ["INSPECTION", "REPAIR_COMPLETION"] } },
+      select: { id: true },
+    }),
+  ]);
+
+  if (!completedAssignment || !handoverReport) {
+    throw new ApiError(400, "A completed Plumber assignment report is required before resolution");
   }
 
   const now = new Date();
@@ -1156,8 +1252,23 @@ export async function rejectComplaintService(
     throw new ApiError(403, "You do not have access to this department's complaints");
   }
 
-  if (complaint.status === "REJECTED" || complaint.status === "CLOSED") {
-    throw new ApiError(400, "Complaint is already rejected or closed");
+  if (complaint.status !== "RETURNED_TO_CLERK") {
+    throw new ApiError(400, "Complaint can only be rejected after it is returned by the assigned Plumber");
+  }
+
+  const [completedAssignment, handoverReport] = await Promise.all([
+    prisma.complaintAssignment.findFirst({
+      where: { complaintId, status: "COMPLETED", unassignedAt: null },
+      select: { id: true },
+    }),
+    prisma.complaintReport.findFirst({
+      where: { complaintId, reportType: { in: ["INSPECTION", "REPAIR_COMPLETION"] } },
+      select: { id: true },
+    }),
+  ]);
+
+  if (!completedAssignment || !handoverReport) {
+    throw new ApiError(400, "A completed Plumber assignment report is required before rejection");
   }
 
   await prisma.complaint.update({

@@ -69,10 +69,15 @@ export default function ComplaintDetailsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const latestRequestIdRef = React.useRef(0);
 
   const loadDetails = useCallback(async () => {
+    const requestId = ++latestRequestIdRef.current;
     if (!complaintId) {
+      setComplaint(null);
+      setEvents([]);
       setLoading(false);
+      setRefreshing(false);
       return;
     }
     try {
@@ -80,17 +85,26 @@ export default function ComplaintDetailsScreen() {
         complaintService.getMyComplaintDetail(complaintId),
         complaintService.getComplaintTimeline(complaintId),
       ]);
+      if (requestId !== latestRequestIdRef.current) return;
       setComplaint(detail);
       setEvents(timeline);
     } catch (error) {
+      if (requestId !== latestRequestIdRef.current) return;
       console.warn("[ComplaintDetailsScreen] Failed to load details:", error);
+      setComplaint(null);
+      setEvents([]);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (requestId === latestRequestIdRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [complaintId]);
 
   useEffect(() => {
+    setComplaint(null);
+    setEvents([]);
+    setLoading(true);
     loadDetails();
     const unsubscribe = subscribeToComplaintEvents((_event, payload) => {
       if (payload?.complaintId === complaintId) {
@@ -137,7 +151,7 @@ export default function ComplaintDetailsScreen() {
     );
   };
 
-  if (loading) {
+  if (loading || (complaint && complaint.id !== complaintId)) {
     return (
       <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
         <CitizenHeader title="Municipal Water" showBack />

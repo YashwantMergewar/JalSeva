@@ -42,10 +42,10 @@ router.get("/my/:complaintId", authenticate, getCitizenComplaintDetailController
 router.delete("/my/:complaintId", authenticate, deleteCitizenComplaintController);
 
 // ==========================================
-// Clerk routes (Junior Clerk, Senior Clerk, Admin)
+// Clerk routes (single Clerk role, Admin)
 // ==========================================
-const requireClerk = requireRole(["JUNIOR_CLERK", "SENIOR_CLERK"]);
-const requireDepartmentManager = requireRole(["JUNIOR_CLERK", "SENIOR_CLERK", "ENGINEER", "ADMIN"]);
+const requireClerk = requireRole(["CLERK"]);
+const requireDepartmentManager = requireRole(["CLERK", "ENGINEER", "ADMIN"]);
 
 router.get("/department-staff", authenticate, requireDepartmentManager, getDepartmentStaffController);
 router.get("/clerk", authenticate, requireClerk, getClerkComplaintsController);
@@ -59,11 +59,12 @@ router.patch("/:complaintId/reject", authenticate, requireClerk, rejectComplaint
 // ==========================================
 // Employee routes (assigned employees - plumber, engineer, etc.)
 // ==========================================
-const requireEmployee = requireRole(["PLUMBER", "ENGINEER", "JUNIOR_CLERK", "SENIOR_CLERK", "ADMIN"]);
+const requireEmployee = requireRole(["PLUMBER", "ENGINEER", "CLERK", "ADMIN"]);
+const requirePlumber = requireRole(["PLUMBER"]);
 
 router.get("/assigned", authenticate, requireEmployee, getAssignedComplaintsController);
-router.patch("/:complaintId/assignment-status", authenticate, requireEmployee, updateAssignmentStatusController);
-router.post("/:complaintId/report", authenticate, requireEmployee, submitReportController);
+router.patch("/:complaintId/assignment-status", authenticate, requirePlumber, updateAssignmentStatusController);
+router.post("/:complaintId/report", authenticate, requirePlumber, submitReportController);
 
 // ==========================================
 // Engineer routes

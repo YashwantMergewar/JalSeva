@@ -4,13 +4,13 @@ import { z } from "zod";
 import { config } from "../config/env.js";
 
 const accessTokenPayloadSchema = z.object({
-  sub: z.string().uuid(),
+  sub: z.string().min(1),
   userType: z.enum(["CITIZEN", "EMPLOYEE"]),
-  roleId: z.string().uuid().nullable(),
+  roleId: z.string().min(1).nullable().optional().transform((v) => v ?? null),
 });
 
 const refreshTokenPayloadSchema = z.object({
-  sub: z.string().uuid(),
+  sub: z.string().min(1),
 });
 
 export type AccessTokenPayload = z.infer<typeof accessTokenPayloadSchema>;
