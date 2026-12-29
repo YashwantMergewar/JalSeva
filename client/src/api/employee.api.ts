@@ -117,6 +117,33 @@ export async function apiResendInvitation(
   return res.data;
 }
 
+export async function apiDisableEmployee(
+  employeeId: string
+): Promise<ApiResponse<{ id: string; isActive: boolean; alreadyDisabled: boolean }>> {
+  const res = await apiClient.patch<
+    ApiResponse<{ id: string; isActive: boolean; alreadyDisabled: boolean }>
+  >(`${BASE}/${employeeId}/disable`, {});
+  return res.data;
+}
+
+export async function apiReactivateEmployee(
+  employeeId: string
+): Promise<ApiResponse<{ id: string; isActive: boolean; alreadyActive: boolean }>> {
+  const res = await apiClient.patch<
+    ApiResponse<{ id: string; isActive: boolean; alreadyActive: boolean }>
+  >(`${BASE}/${employeeId}/reactivate`, {});
+  return res.data;
+}
+
+export async function apiDeleteEmployee(
+  employeeId: string
+): Promise<ApiResponse<{ id: string; deleted: boolean }>> {
+  const res = await apiClient.delete<
+    ApiResponse<{ id: string; deleted: boolean }>
+  >(`${BASE}/${employeeId}`);
+  return res.data;
+}
+
 /**
  * Verify an activation token — returns employee info for pre-filling the screen.
  * Public endpoint; does not require auth.

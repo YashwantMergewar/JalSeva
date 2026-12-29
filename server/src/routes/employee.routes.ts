@@ -11,6 +11,9 @@ import {
     listEmployeesController,
     resendInvitationController,
     verifyTokenController,
+    disableEmployeeController,
+    reactivateEmployeeController,
+    deleteEmployeeController,
 } from "../controller/employee.controller.js";
 
 const employeeRouter = Router();
@@ -48,5 +51,8 @@ employeeRouter.post("/", createEmployeeController);
 employeeRouter.get("/", listEmployeesController);
 employeeRouter.get("/:id", getEmployeeController);
 employeeRouter.post("/:id/resend-invitation", resendLimiter, resendInvitationController);
+employeeRouter.patch("/:id/disable", disableEmployeeController);
+employeeRouter.patch("/:id/reactivate", reactivateEmployeeController);
+employeeRouter.delete("/:id", deleteEmployeeController);
 
 export { employeeRouter, activationLimiter, verifyTokenLimiter };

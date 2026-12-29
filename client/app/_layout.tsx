@@ -10,6 +10,7 @@ import SplashScreen from "./../src/screens/SplashScreen";
 
 import { AuthProvider, ToastProvider } from "../src/context";
 import { useAuth } from "../src/context/AuthContext";
+import { AppDialogHost } from "../src/components/AppDialog";
 import { getHasSeenOnboarding } from "../src/utils/storage";
 
 // Expo Go does not bundle the native remote-notification module on Android.
@@ -166,6 +167,7 @@ export default function RootLayout() {
       <ToastProvider>
         <AuthProvider>
           {showSplash ? <SplashScreen /> : <RootNavigator />}
+          <AppDialogHost />
         </AuthProvider>
       </ToastProvider>
     </SafeAreaProvider>

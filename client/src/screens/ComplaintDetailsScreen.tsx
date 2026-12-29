@@ -7,8 +7,8 @@ import {
   ActivityIndicator,
   RefreshControl,
   Pressable,
-  Alert,
 } from "react-native";
+import { AppAlert as Alert } from "../components/AppDialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {

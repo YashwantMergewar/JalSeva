@@ -126,6 +126,18 @@ export function getIO(): SocketIOServer | null {
   return io;
 }
 
+/**
+ * Force-disconnects all active authenticated Socket.IO connections for a user.
+ */
+export function disconnectUserSockets(userId: string): void {
+  if (!io || !userId) return;
+  try {
+    io.in(`user:${userId}`).disconnectSockets(true);
+  } catch (err) {
+    console.error(`[Socket.IO] Failed to disconnect sockets for user ${userId}:`, err);
+  }
+}
+
 export interface RealTimePayload {
   [key: string]: unknown;
 }

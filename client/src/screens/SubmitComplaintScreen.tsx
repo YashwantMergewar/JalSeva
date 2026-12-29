@@ -6,12 +6,12 @@ import {
   ScrollView,
   Pressable,
   TextInput,
-  Alert,
   ActivityIndicator,
   Modal,
   Image,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { AppAlert as Alert } from "../components/AppDialog";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import {
@@ -63,6 +63,7 @@ function inferFileName(asset: ImagePicker.ImagePickerAsset, mimeType: string): s
 
 export default function SubmitComplaintScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams();
 
   const [categories, setCategories] = useState<ComplaintCategoryItem[]>([]);
@@ -239,6 +240,7 @@ export default function SubmitComplaintScreen() {
   };
 
   const handleSubmit = async () => {
+    if (submitting) return;
     if (!selectedCategoryId) {
       Alert.alert("Category Required", "Please select a complaint type from the dropdown.");
       return;
@@ -256,16 +258,26 @@ export default function SubmitComplaintScreen() {
       return;
     }
 
+    const payload = {
+      categoryId: selectedCategoryId,
+      description: description.trim(),
+      locationArea: areaLocation.trim(),
+      locationPincode: pincode.trim(),
+      locationLandmark: landmark.trim() || undefined,
+      evidenceFiles: evidenceList.map(({ uri, name, type }) => ({ uri, name, type })),
+    };
+
     setSubmitting(true);
+    setSelectedCategoryId("");
+    setCategory("");
+    setDescription("");
+    setAreaLocation("");
+    setPincode("");
+    setLandmark("");
+    setEvidenceList([]);
+
     try {
-      const created = await complaintService.submitComplaint({
-        categoryId: selectedCategoryId,
-        description: description.trim(),
-        locationArea: areaLocation.trim(),
-        locationPincode: pincode.trim(),
-        locationLandmark: landmark.trim() || undefined,
-        evidenceFiles: evidenceList.map(({ uri, name, type }) => ({ uri, name, type })),
-      });
+      const created = await complaintService.submitComplaint(payload);
 
       Alert.alert(
         "Complaint Submitted",
@@ -456,10 +468,12 @@ export default function SubmitComplaintScreen() {
         visible={showCategoryModal}
         animationType="slide"
         transparent={true}
+        statusBarTranslucent
+        navigationBarTranslucent
         onRequestClose={() => setShowCategoryModal(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalContent}>
+          <View style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 20) + 12 }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select an issue category</Text>
               <Pressable onPress={() => setShowCategoryModal(false)} hitSlop={10}>
@@ -510,10 +524,12 @@ export default function SubmitComplaintScreen() {
         visible={showEvidenceModal}
         animationType="slide"
         transparent={true}
+        statusBarTranslucent
+        navigationBarTranslucent
         onRequestClose={() => setShowEvidenceModal(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalContent}>
+          <View style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 20) + 12 }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Attach Evidence</Text>
               <Pressable onPress={() => setShowEvidenceModal(false)} hitSlop={10}>

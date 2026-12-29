@@ -18,7 +18,11 @@ import {
     listEmployees,
     resendInvitation,
     verifyActivationToken,
+    disableEmployeeAccount,
+    reactivateEmployeeAccount,
+    deleteEmployeeAccount,
 } from "../services/employee.services.js";
+import { disconnectUserSockets } from "../config/socket.js";
 
 const getValidationErrors = (error: ZodError) =>
     error.issues.map(({ path, message }) => ({ path, message }));
@@ -162,6 +166,69 @@ export const verifyTokenController = AsyncHandler.wrap(
 
         return res.status(200).json(
             ApiResponse.success("Token is valid", result, 200),
+        );
+    },
+);
+
+const getParam = (param: string | string[] | undefined): string =>
+    Array.isArray(param) ? (param[0] ?? "") : (param ?? "");
+
+export const disableEmployeeController = AsyncHandler.wrap(
+    async (req: Request, res: Response) => {
+        if (!req.user) {
+            throw new ApiError(401, "Authentication required");
+        }
+        const id = getParam(req.params.id);
+        if (!id) {
+            throw new ApiError(400, "Employee ID is required");
+        }
+        const result = await disableEmployeeAccount(id, req.user.id);
+        disconnectUserSockets(id);
+        return res.status(200).json(
+            ApiResponse.success(
+                result.alreadyDisabled
+                    ? "Employee account is already disabled"
+                    : "Employee account disabled successfully",
+                result,
+            ),
+        );
+    },
+);
+
+export const reactivateEmployeeController = AsyncHandler.wrap(
+    async (req: Request, res: Response) => {
+        if (!req.user) {
+            throw new ApiError(401, "Authentication required");
+        }
+        const id = getParam(req.params.id);
+        if (!id) {
+            throw new ApiError(400, "Employee ID is required");
+        }
+        const result = await reactivateEmployeeAccount(id, req.user.id);
+        return res.status(200).json(
+            ApiResponse.success(
+                result.alreadyActive
+                    ? "Employee account is already active"
+                    : "Employee account reactivated successfully",
+                result,
+            ),
+        );
+    },
+);
+
+export const deleteEmployeeController = AsyncHandler.wrap(
+    async (req: Request, res: Response) => {
+        if (!req.user) {
+            throw new ApiError(401, "Authentication required");
+        }
+        const id = getParam(req.params.id);
+        if (!id) {
+            throw new ApiError(400, "Employee ID is required");
+        }
+        const result = await deleteEmployeeAccount(id, req.user.id);
+        disconnectUserSockets(id);
+        return res.status(200).json(
+            ApiResponse.success("Employee account deleted permanently", result),
         );
     },
 );

@@ -1,12 +1,13 @@
 import type { NextFunction, Request, Response } from "express";
 import { ApiError } from "../utils/ApiError.js";
 import { verifyAccessToken } from "../utils/jwt.js";
+import { prisma } from "../config/db.js";
 
-export const authenticate = (
+export const authenticate = async (
   req: Request,
   _res: Response,
   next: NextFunction,
-): void => {
+): Promise<void> => {
   try {
     const authHeader = req.headers.authorization;
 
@@ -21,10 +22,19 @@ export const authenticate = (
 
     const payload = verifyAccessToken(accessToken);
 
+    const user = await prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, isActive: true, userType: true, roleId: true },
+    });
+
+    if (!user || !user.isActive) {
+      throw new ApiError(401, "Account is disabled or inactive");
+    }
+
     req.user = {
-      id: payload.sub,
-      userType: payload.userType,
-      roleId: payload.roleId,
+      id: user.id,
+      userType: user.userType,
+      roleId: user.roleId,
     };
 
     next();

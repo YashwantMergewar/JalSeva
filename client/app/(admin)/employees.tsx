@@ -8,10 +8,10 @@ import {
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
-  Alert,
-  AlertButton,
+  Modal,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { AppAlert as Alert } from "../../src/components/AppDialog";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import {
   Search,
@@ -32,6 +32,9 @@ import {
 import {
   apiListEmployees,
   apiResendInvitation,
+  apiDisableEmployee,
+  apiReactivateEmployee,
+  apiDeleteEmployee,
   getApiErrorMessage,
   EmployeePublic,
 } from "../../src/api/employee.api";
@@ -52,12 +55,15 @@ const INITIAL_STAFF_DATA: Array<{
 
 export default function EmployeesScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState<"ALL" | "ACTIVE" | "PENDING">("ALL");
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [employees, setEmployees] = useState(INITIAL_STAFF_DATA);
+  const [selectedEmp, setSelectedEmp] = useState<(typeof INITIAL_STAFF_DATA)[0] | null>(null);
+  const [detailEmp, setDetailEmp] = useState<(typeof INITIAL_STAFF_DATA)[0] | null>(null);
 
   // Fetch employees from API and merge with mock data
   const loadEmployees = async () => {
@@ -143,9 +149,82 @@ export default function EmployeesScreen() {
     }
   };
 
+  const confirmDisable = (emp: (typeof employees)[0]) => {
+    setSelectedEmp(null);
+    Alert.alert(
+      "Disable Employee Account?",
+      "Disabling this account will prevent the employee from accessing Jal Seva. Historical employee records will be preserved.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Disable Account",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const res = await apiDisableEmployee(emp.id);
+              Alert.alert("Account Disabled", res.message || `${emp.fullname} has been disabled.`);
+              await loadEmployees();
+            } catch (err) {
+              Alert.alert("Disable Failed", getApiErrorMessage(err));
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const confirmReactivate = (emp: (typeof employees)[0]) => {
+    setSelectedEmp(null);
+    Alert.alert(
+      "Reactivate Employee Account?",
+      "This employee will be allowed to log in to Jal Seva again. Previously revoked sessions will not be restored. The employee must authenticate again.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Reactivate",
+          onPress: async () => {
+            try {
+              const res = await apiReactivateEmployee(emp.id);
+              Alert.alert("Account Reactivated", res.message || `${emp.fullname} has been reactivated.`);
+              await loadEmployees();
+            } catch (err) {
+              Alert.alert("Reactivation Failed", getApiErrorMessage(err));
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const confirmDelete = (emp: (typeof employees)[0]) => {
+    setSelectedEmp(null);
+    Alert.alert(
+      "Permanently Delete Employee?",
+      "This operation may be irreversible. Employee history and municipal operational records must be preserved.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete Permanently",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const res = await apiDeleteEmployee(emp.id);
+              Alert.alert("Employee Deleted", res.message || `${emp.fullname} has been deleted.`);
+              await loadEmployees();
+            } catch (err) {
+              Alert.alert("Deletion Blocked", getApiErrorMessage(err));
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleEmployeeAction = (emp: (typeof employees)[0]) => {
+    setSelectedEmp(emp);
+    return;
     const isPending = emp.status === "PENDING";
-    const buttons: AlertButton[] = [
+    const buttons: Array<{ text: string; style?: "default" | "cancel" | "destructive"; onPress?: () => void }> = [
       {
         text: "View Details",
         onPress: () => {
@@ -164,21 +243,91 @@ export default function EmployeesScreen() {
       });
     }
 
-    buttons.push(
-      {
-        text: emp.status === "SUSPENDED" ? "Reactivate Account" : "Suspend Account",
+    if (emp.status === "ACTIVE") {
+      buttons.push({
+        text: "Disable Account",
+        style: "destructive" as const,
         onPress: () => {
           Alert.alert(
-            "Account Status",
-            `Employee ${emp.fullname} status update requires administrative confirmation.`
+            "Disable Employee Account?",
+            "Disabling this account will prevent the employee from accessing Jal Seva. Historical employee records will be preserved.",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Disable Account",
+                style: "destructive",
+                onPress: async () => {
+                  try {
+                    const res = await apiDisableEmployee(emp.id);
+                    Alert.alert("Account Disabled", res.message || `${emp.fullname} has been disabled.`);
+                    await loadEmployees();
+                  } catch (err) {
+                    Alert.alert("Disable Failed", getApiErrorMessage(err));
+                  }
+                },
+              },
+            ]
           );
         },
-      },
-      {
-        text: "Cancel",
-        style: "cancel" as const,
-      }
-    );
+      });
+    } else {
+      buttons.push({
+        text: "Reactivate Account",
+        onPress: () => {
+          Alert.alert(
+            "Reactivate Employee Account?",
+            "This employee will be allowed to log in to Jal Seva again. The employee must authenticate again.",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Reactivate",
+                onPress: async () => {
+                  try {
+                    const res = await apiReactivateEmployee(emp.id);
+                    Alert.alert("Account Reactivated", res.message || `${emp.fullname} has been reactivated.`);
+                    await loadEmployees();
+                  } catch (err) {
+                    Alert.alert("Reactivation Failed", getApiErrorMessage(err));
+                  }
+                },
+              },
+            ]
+          );
+        },
+      });
+
+      buttons.push({
+        text: "Delete Permanently",
+        style: "destructive" as const,
+        onPress: () => {
+          Alert.alert(
+            "Permanently Delete Employee?",
+            "This operation may be irreversible. Employee history and municipal operational records must be preserved. Deletion will only proceed if existing data relationships allow it safely.",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Delete Permanently",
+                style: "destructive",
+                onPress: async () => {
+                  try {
+                    const res = await apiDeleteEmployee(emp.id);
+                    Alert.alert("Employee Deleted", res.message || `${emp.fullname} has been deleted.`);
+                    await loadEmployees();
+                  } catch (err) {
+                    Alert.alert("Deletion Blocked", getApiErrorMessage(err));
+                  }
+                },
+              },
+            ]
+          );
+        },
+      });
+    }
+
+    buttons.push({
+      text: "Cancel",
+      style: "cancel" as const,
+    });
 
     Alert.alert(emp.fullname, `${emp.employeeId} • ${emp.department} • ${emp.role}`, buttons);
   };
@@ -357,7 +506,11 @@ export default function EmployeesScreen() {
               .slice(0, 2);
 
             return (
-              <View key={emp.id} style={styles.employeeCard}>
+              <Pressable
+                key={emp.id}
+                style={styles.employeeCard}
+                onPress={() => handleEmployeeAction(emp)}
+              >
                 {/* Top Profile Header */}
                 <View style={styles.cardHeaderRow}>
                   <View style={styles.avatarRow}>
@@ -444,10 +597,7 @@ export default function EmployeesScreen() {
                 )}
 
                 {/* Bottom Contacts & Actions */}
-                <Pressable
-                  style={styles.contactRow}
-                  onPress={() => handleEmployeeAction(emp)}
-                >
+                <View style={styles.contactRow}>
                   <View style={styles.contactLeft}>
                     <View style={styles.contactItem}>
                       <Mail size={13} color="#64748b" strokeWidth={1.8} />
@@ -466,8 +616,8 @@ export default function EmployeesScreen() {
                     </View>
                   </View>
                   <ChevronRight size={16} color="#94a3b8" strokeWidth={2} />
-                </Pressable>
-              </View>
+                </View>
+              </Pressable>
             );
           })
         )}
@@ -490,6 +640,260 @@ export default function EmployeesScreen() {
 
         <View style={{ height: 28 }} />
       </ScrollView>
+      {/* Employee Action Sheet Modal (works on both Android & iOS without 3-button Alert limit) */}
+      <Modal
+        visible={!!selectedEmp}
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        animationType="slide"
+        onRequestClose={() => setSelectedEmp(null)}
+      >
+        <Pressable
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "flex-end" }}
+          onPress={() => setSelectedEmp(null)}
+        >
+          <Pressable
+            style={{
+              backgroundColor: "#fff",
+              borderTopLeftRadius: 20,
+              borderTopRightRadius: 20,
+              padding: 20,
+              paddingBottom: Math.max(insets.bottom, 20) + 12,
+              gap: 10,
+            }}
+            onPress={() => {}}
+          >
+            {selectedEmp && (
+              <>
+                <Text style={{ fontSize: 17, fontWeight: "700", color: "#0f172a" }}>
+                  {selectedEmp.fullname}
+                </Text>
+                <Text style={{ fontSize: 13, color: "#64748b", marginBottom: 6 }}>
+                  {selectedEmp.employeeId} • {selectedEmp.department} • {selectedEmp.role} ({selectedEmp.status})
+                </Text>
+
+                <Pressable
+                  style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" }}
+                  onPress={() => {
+                    const emp = selectedEmp;
+                    setSelectedEmp(null);
+                    setDetailEmp(emp);
+                  }}
+                >
+                  <Text style={{ fontSize: 15, fontWeight: "600", color: "#0f172a" }}>
+                    View Details
+                  </Text>
+                </Pressable>
+
+                {selectedEmp.status === "PENDING" && (
+                  <Pressable
+                    style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" }}
+                    onPress={() => {
+                      const emp = selectedEmp;
+                      setSelectedEmp(null);
+                      void handleResendInvite(emp.id, emp.fullname, emp.email);
+                    }}
+                  >
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: "#0040a1" }}>
+                      Resend Invitation
+                    </Text>
+                  </Pressable>
+                )}
+
+                {selectedEmp.status === "ACTIVE" ? (
+                  <Pressable
+                    style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" }}
+                    onPress={() => confirmDisable(selectedEmp)}
+                  >
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: "#dc2626" }}>
+                      Disable Account
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <>
+                    <Pressable
+                      style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" }}
+                      onPress={() => confirmReactivate(selectedEmp)}
+                    >
+                      <Text style={{ fontSize: 15, fontWeight: "600", color: "#16a34a" }}>
+                        Reactivate Account
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" }}
+                      onPress={() => confirmDelete(selectedEmp)}
+                    >
+                      <Text style={{ fontSize: 15, fontWeight: "700", color: "#dc2626" }}>
+                        Delete Permanently
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
+
+                <Pressable
+                  style={{
+                    marginTop: 6,
+                    paddingVertical: 12,
+                    borderRadius: 10,
+                    backgroundColor: "#f1f5f9",
+                    alignItems: "center",
+                  }}
+                  onPress={() => setSelectedEmp(null)}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: "#475569" }}>
+                    Cancel
+                  </Text>
+                </Pressable>
+              </>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Styled Employee Profile Dialog */}
+      <Modal
+        visible={!!detailEmp}
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setDetailEmp(null)}
+      >
+        <Pressable
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(15, 23, 42, 0.5)",
+            justifyContent: "center",
+            alignItems: "center",
+            padding: 20,
+          }}
+          onPress={() => setDetailEmp(null)}
+        >
+          <Pressable
+            style={{
+              width: "100%",
+              maxWidth: 400,
+              backgroundColor: "#ffffff",
+              borderRadius: 20,
+              padding: 20,
+              shadowColor: "#000",
+              shadowOffset: { width: 0, height: 8 },
+              shadowOpacity: 0.15,
+              shadowRadius: 16,
+              elevation: 8,
+            }}
+            onPress={() => {}}
+          >
+            {detailEmp && (
+              <>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    marginBottom: 16,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flex: 1 }}>
+                    <View
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: 24,
+                        backgroundColor: "#dbeafe",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Text style={{ fontSize: 18, fontWeight: "700", color: "#0040a1" }}>
+                        {detailEmp.fullname
+                          .split(" ")
+                          .map((n) => n[0])
+                          .join("")
+                          .toUpperCase()
+                          .slice(0, 2)}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 17, fontWeight: "700", color: "#0f172a" }}>
+                        {detailEmp.fullname}
+                      </Text>
+                      <Text style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>
+                        {detailEmp.employeeId} • {detailEmp.role}
+                      </Text>
+                    </View>
+                  </View>
+                  <Pressable onPress={() => setDetailEmp(null)} hitSlop={8}>
+                    <X size={20} color="#64748b" />
+                  </Pressable>
+                </View>
+
+                <View
+                  style={{
+                    backgroundColor: "#f8fafc",
+                    borderRadius: 14,
+                    padding: 14,
+                    gap: 10,
+                    borderWidth: 1,
+                    borderColor: "#e2e8f0",
+                    marginBottom: 16,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                    <Text style={{ fontSize: 12, color: "#64748b" }}>Status</Text>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: "700",
+                        color:
+                          detailEmp.status === "ACTIVE"
+                            ? "#16a34a"
+                            : detailEmp.status === "PENDING"
+                            ? "#d97706"
+                            : "#dc2626",
+                      }}
+                    >
+                      {detailEmp.status}
+                    </Text>
+                  </View>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                    <Text style={{ fontSize: 12, color: "#64748b" }}>Department</Text>
+                    <Text style={{ fontSize: 13, fontWeight: "600", color: "#0f172a" }}>
+                      {detailEmp.department}
+                    </Text>
+                  </View>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                    <Text style={{ fontSize: 12, color: "#64748b" }}>Email</Text>
+                    <Text style={{ fontSize: 13, fontWeight: "600", color: "#0f172a" }}>
+                      {detailEmp.email}
+                    </Text>
+                  </View>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                    <Text style={{ fontSize: 12, color: "#64748b" }}>Mobile</Text>
+                    <Text style={{ fontSize: 13, fontWeight: "600", color: "#0f172a" }}>
+                      {detailEmp.mobile_no}
+                    </Text>
+                  </View>
+                </View>
+
+                <Pressable
+                  style={{
+                    backgroundColor: "#0040a1",
+                    borderRadius: 12,
+                    paddingVertical: 12,
+                    alignItems: "center",
+                  }}
+                  onPress={() => setDetailEmp(null)}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "700", color: "#ffffff" }}>Close</Text>
+                </Pressable>
+              </>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }

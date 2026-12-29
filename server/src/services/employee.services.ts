@@ -471,15 +471,6 @@ export const listEmployees = async () => {
         orderBy: { createdAt: "desc" },
     });
 
-    logEmployeeServiceResponse("listEmployees", {
-        count: employees.length,
-        employees: employees.map((employee) => ({
-            id: employee.id,
-            employeeId: employee.employeeId,
-            roleName: employee.role?.name ?? null,
-            isActive: employee.isActive,
-        })),
-    });
     return employees;
 };
 
@@ -530,4 +521,224 @@ export const getDepartments = async () => {
     });
     logEmployeeServiceResponse("getDepartments", departments);
     return departments;
+};
+
+export const disableEmployeeAccount = async (
+    targetUserId: string,
+    adminUserId: string,
+) => {
+    if (targetUserId === adminUserId) {
+        throw new ApiError(400, "You cannot disable your own account");
+    }
+
+    const target = await prisma.user.findUnique({
+        where: { id: targetUserId },
+        select: {
+            id: true,
+            employeeId: true,
+            fullname: true,
+            userType: true,
+            isActive: true,
+            role: { select: { name: true } },
+        },
+    });
+
+    if (!target || target.userType !== UserType.EMPLOYEE) {
+        throw new ApiError(404, "Employee not found");
+    }
+
+    if (!target.isActive) {
+        return {
+            id: target.id,
+            employeeId: target.employeeId,
+            isActive: false,
+            alreadyDisabled: true,
+        };
+    }
+
+    const now = new Date();
+    await prisma.$transaction([
+        prisma.user.update({
+            where: { id: targetUserId },
+            data: { isActive: false },
+        }),
+        prisma.refreshToken.updateMany({
+            where: { userId: targetUserId, revokedAt: null },
+            data: { revokedAt: now },
+        }),
+        prisma.auditLog.create({
+            data: {
+                entityId: targetUserId,
+                userId: adminUserId,
+                action: "UPDATE",
+                entityType: "USER",
+                oldData: { isActive: true, role: target.role?.name ?? null },
+                newData: {
+                    isActive: false,
+                    statusAction: "DISABLED",
+                    disabledAt: now.toISOString(),
+                    role: target.role?.name ?? null,
+                },
+            },
+        }),
+    ]);
+
+    return {
+        id: target.id,
+        employeeId: target.employeeId,
+        isActive: false,
+        alreadyDisabled: false,
+    };
+};
+
+export const reactivateEmployeeAccount = async (
+    targetUserId: string,
+    adminUserId: string,
+) => {
+    const target = await prisma.user.findUnique({
+        where: { id: targetUserId },
+        select: {
+            id: true,
+            employeeId: true,
+            fullname: true,
+            userType: true,
+            isActive: true,
+            role: { select: { name: true } },
+        },
+    });
+
+    if (!target || target.userType !== UserType.EMPLOYEE) {
+        throw new ApiError(404, "Employee not found");
+    }
+
+    if (target.isActive) {
+        return {
+            id: target.id,
+            employeeId: target.employeeId,
+            isActive: true,
+            alreadyActive: true,
+        };
+    }
+
+    const now = new Date();
+    await prisma.$transaction([
+        prisma.user.update({
+            where: { id: targetUserId },
+            data: { isActive: true },
+        }),
+        prisma.auditLog.create({
+            data: {
+                entityId: targetUserId,
+                userId: adminUserId,
+                action: "UPDATE",
+                entityType: "USER",
+                oldData: { isActive: false, role: target.role?.name ?? null },
+                newData: {
+                    isActive: true,
+                    statusAction: "REACTIVATED",
+                    reactivatedAt: now.toISOString(),
+                    role: target.role?.name ?? null,
+                },
+            },
+        }),
+    ]);
+
+    return {
+        id: target.id,
+        employeeId: target.employeeId,
+        isActive: true,
+        alreadyActive: false,
+    };
+};
+
+export const deleteEmployeeAccount = async (
+    targetUserId: string,
+    adminUserId: string,
+) => {
+    if (targetUserId === adminUserId) {
+        throw new ApiError(400, "You cannot delete your own account");
+    }
+
+    const target = await prisma.user.findUnique({
+        where: { id: targetUserId },
+        select: {
+            id: true,
+            employeeId: true,
+            fullname: true,
+            userType: true,
+            isActive: true,
+            role: { select: { name: true } },
+        },
+    });
+
+    if (!target || target.userType !== UserType.EMPLOYEE) {
+        throw new ApiError(404, "Employee not found");
+    }
+
+    const [
+        assignedToCount,
+        assignedByCount,
+        complaintEventsCount,
+        complaintReportsCount,
+        schedulesCount,
+        scheduleRulesCount,
+        dispatchesCount,
+        scheduleHistoryCount,
+        auditLogsCount,
+    ] = await Promise.all([
+        prisma.complaintAssignment.count({ where: { assignedTo: targetUserId } }),
+        prisma.complaintAssignment.count({ where: { assignedBy: targetUserId } }),
+        prisma.complaintEvent.count({ where: { performedBy: targetUserId } }),
+        prisma.complaintReport.count({ where: { createdBy: targetUserId } }),
+        prisma.waterSchedule.count({ where: { createdBy: targetUserId } }),
+        prisma.waterScheduleRule.count({
+            where: { OR: [{ createdBy: targetUserId }, { assignedPlumberId: targetUserId }] },
+        }),
+        prisma.waterDispatch.count({ where: { plumberId: targetUserId } }),
+        prisma.scheduleChangeHistory.count({ where: { changedBy: targetUserId } }),
+        prisma.auditLog.count({ where: { userId: targetUserId } }),
+    ]);
+
+    const hasHistoricalRecords =
+        assignedToCount +
+            assignedByCount +
+            complaintEventsCount +
+            complaintReportsCount +
+            schedulesCount +
+            scheduleRulesCount +
+            dispatchesCount +
+            scheduleHistoryCount +
+            auditLogsCount >
+        0;
+
+    if (hasHistoricalRecords) {
+        throw new ApiError(
+            409,
+            "Cannot permanently delete employee because historical municipal records exist. Disable the account instead.",
+        );
+    }
+
+    await prisma.$transaction([
+        prisma.refreshToken.deleteMany({ where: { userId: targetUserId } }),
+        prisma.activationToken.deleteMany({ where: { userId: targetUserId } }),
+        prisma.employeeDepartment.deleteMany({ where: { employeeId: targetUserId } }),
+        prisma.notification.deleteMany({ where: { userId: targetUserId } }),
+        prisma.user.delete({ where: { id: targetUserId } }),
+        prisma.auditLog.create({
+            data: {
+                entityId: targetUserId,
+                userId: adminUserId,
+                action: "DELETE",
+                entityType: "USER",
+                oldData: {
+                    employeeId: target.employeeId,
+                    fullname: target.fullname,
+                    role: target.role?.name ?? null,
+                },
+                newData: { statusAction: "PERMANENTLY_DELETED" },
+            },
+        }),
+    ]);
+
+    return { id: targetUserId, deleted: true };
 };
